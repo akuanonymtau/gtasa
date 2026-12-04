@@ -25,7 +25,7 @@ pub fn render_inspector_panel(app: &mut GtasaEditorApp, ctx: &egui::Context, pal
                     app.rows.iter().find(|r| &r.table == t && r.crc32 == *c).cloned()
                 });
                 let Some(row) = selected_row else {
-                    ui.label(RichText::new("Select an entry from the grid to edit and preview.").weak());
+                    render_empty_inspector(app, ui, pal);
                     return;
                 };
 
@@ -35,6 +35,21 @@ pub fn render_inspector_panel(app: &mut GtasaEditorApp, ctx: &egui::Context, pal
                 render_diagnostics_and_preview(app, ui, pal, &row);
             });
         });
+}
+
+fn render_empty_inspector(app: &mut GtasaEditorApp, ui: &mut egui::Ui, pal: &Palette) {
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new("Entry Inspector & HUD Preview").strong().color(pal.accent));
+        ui.add_space(4.0);
+        if app.metadata.is_none() {
+            ui.label(RichText::new("1. Open american.gxt (File -> Open .gxt).").small().weak());
+            ui.label(RichText::new("2. Optionally open a Reference .gxt for comparison.").small().weak());
+            ui.label(RichText::new("3. Configure AI Settings or click Translate To...").small().weak());
+        } else {
+            ui.label(RichText::new("Click any row in the center table to edit text, check ~tag~ lints, and preview the 16:9 GTA SA HUD.").small().weak());
+        }
+    });
 }
 
 fn render_row_header(app: &mut GtasaEditorApp, ui: &mut egui::Ui, pal: &Palette, row: &EntryRowDto) {
@@ -62,9 +77,7 @@ fn render_row_header(app: &mut GtasaEditorApp, ui: &mut egui::Ui, pal: &Palette,
 }
 
 fn render_reference_box(app: &mut GtasaEditorApp, ui: &mut egui::Ui, row: &EntryRowDto) {
-    let Some(ref_text) = &row.reference_text else {
-        return;
-    };
+    let Some(ref_text) = &row.reference_text else { return };
     ui.horizontal(|ui| {
         ui.label(RichText::new("Reference").small().strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -97,13 +110,9 @@ fn render_editor_area(
     });
 
     let resp = ui.add(
-        egui::TextEdit::multiline(&mut app.editor_buffer)
-            .desired_rows(4)
-            .desired_width(f32::INFINITY),
+        egui::TextEdit::multiline(&mut app.editor_buffer).desired_rows(4).desired_width(f32::INFINITY),
     );
-    if resp.changed() {
-        app.editor_dirty = true;
-    }
+    if resp.changed() { app.editor_dirty = true; }
 
     ui.horizontal_wrapped(|ui| {
         for &(tag, desc) in QUICK_TAGS {
@@ -116,12 +125,8 @@ fn render_editor_area(
 
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if ui.button("Apply & Next (Ctrl+Enter)").clicked() {
-            app.commit_and_next();
-        }
-        if ui.button("Apply").clicked() {
-            app.commit_editor_buffer();
-        }
+        if ui.button("Apply & Next (Ctrl+Enter)").clicked() { app.commit_and_next(); }
+        if ui.button("Apply").clicked() { app.commit_editor_buffer(); }
         if row.modified && ui.button("Revert Row").clicked() {
             let _ = app.service.revert_entry(&row.table, row.crc32);
             app.editor_dirty = false;
@@ -168,22 +173,21 @@ fn render_ai_single_button(
 ) {
     let busy = app.ai_worker.translating_single || app.ai_worker.batch_running;
     let label = if app.ai_worker.translating_single { "AI Translating..." } else { "AI Translate" };
-    if ui.add_enabled(!busy, egui::Button::new(label).small()).clicked() {
-        if !app.ai_config.is_ready() {
-            app.ai_modal_open = true;
-            app.set_status("Configure AI provider, API key, and online model first.", true);
-            return;
-        }
-        let source = row.reference_text.clone().unwrap_or_else(|| app.editor_buffer.clone());
-        let current = row.reference_text.as_ref().map(|_| app.editor_buffer.clone());
-        let input = AiTranslationInput {
-            table: row.table.clone(),
-            crc32: row.crc32,
-            key: row.key.clone(),
-            source_text: source,
-            current_text: current,
-        };
-        app.set_status(format!("Translating {}@{}...", row.table, row.crc32_hex), false);
-        app.ai_worker.translate_single(app.ai_config.clone(), input, ctx.clone());
+    if !ui.add_enabled(!busy, egui::Button::new(label).small()).clicked() {
+        return;
     }
+    if !app.ai_config.is_ready() {
+        app.ai_modal_open = true;
+        app.set_status("Configure AI provider, API key, and online model first.", true);
+        return;
+    }
+    let input = AiTranslationInput {
+        table: row.table.clone(),
+        crc32: row.crc32,
+        key: row.key.clone(),
+        source_text: row.reference_text.clone().unwrap_or_else(|| app.editor_buffer.clone()),
+        current_text: row.reference_text.as_ref().map(|_| app.editor_buffer.clone()),
+    };
+    app.set_status(format!("Translating {}@{}...", row.table, row.crc32_hex), false);
+    app.ai_worker.translate_single(app.ai_config.clone(), input, ctx.clone());
 }

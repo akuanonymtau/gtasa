@@ -50,6 +50,7 @@ impl GtasaEditorApp {
                     done,
                     total,
                     outputs,
+                    item_errors,
                 } => {
                     for out in outputs {
                         let _ = self.service.apply_ai_translation(
@@ -59,30 +60,37 @@ impl GtasaEditorApp {
                         );
                     }
                     self.sync_after_service_change();
-                    self.set_status(format!("AI batch translating... ({done}/{total})"), false);
+                    let extra = if item_errors > 0 {
+                        format!(" ({item_errors} skipped in chunk)")
+                    } else {
+                        String::new()
+                    };
+                    self.set_status(format!("AI batch translating... ({done}/{total}){extra}"), false);
                 }
                 AiWorkerEvent::BatchFinished {
                     total_applied,
+                    total_failed,
                     cancelled,
                     error,
                 } => {
+                    let skip_note = if total_failed > 0 {
+                        format!(", {total_failed} skipped")
+                    } else {
+                        String::new()
+                    };
                     if let Some(err) = error {
                         self.set_status(
-                            format!("AI batch stopped after {total_applied} entries: {err}"),
+                            format!("AI batch stopped after {total_applied} entries{skip_note}: {err}"),
                             true,
                         );
                     } else if cancelled {
                         self.set_status(
-                            format!(
-                                "AI batch cancelled ({total_applied} entries staged in AI Review)."
-                            ),
+                            format!("AI batch cancelled ({total_applied} staged in AI Review{skip_note})."),
                             false,
                         );
                     } else {
                         self.set_status(
-                            format!(
-                                "AI batch complete: {total_applied} entries staged in AI Review."
-                            ),
+                            format!("AI batch complete: {total_applied} staged in AI Review{skip_note}."),
                             false,
                         );
                     }

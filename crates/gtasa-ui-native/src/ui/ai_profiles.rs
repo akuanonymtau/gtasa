@@ -1,8 +1,8 @@
-//! Saved AI profile switcher and provider/API key editor inside the AI Menu.
+//! Saved AI profile switcher and aligned grid editor inside the AI Menu.
 
 use crate::app::GtasaEditorApp;
 use crate::theme::Palette;
-use egui::RichText;
+use egui::{Grid, RichText};
 use gtasa_service::{save_ai_config, AiProviderPreset};
 
 pub(super) fn render_profile_editor(
@@ -22,120 +22,123 @@ pub(super) fn render_profile_editor(
         format!("{} ({})", p.name, p.provider.display_name())
     };
 
-    ui.label(RichText::new("Saved AI Profiles (Provider & API Key)").small().strong());
-    ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("ai_saved_profile_combo")
-            .selected_text(active_label)
-            .width(260.0)
-            .show_ui(ui, |ui| {
-                for (id, name, provider) in &profiles_meta {
-                    let lbl = format!("{name} ({})", provider.display_name());
-                    if ui.selectable_label(active_id == *id, lbl).clicked() {
-                        app.ai_config.select_profile(id);
-                        let _ = save_ai_config(&app.ai_config);
-                    }
-                }
-            });
-
-        if ui.button("+ New Profile").clicked() {
-            let cur_provider = app.ai_config.active_provider();
-            app.ai_config.add_profile(cur_provider);
-            let _ = save_ai_config(&app.ai_config);
-        }
-
-        let can_del = app.ai_config.profiles.len() > 1;
-        if ui.add_enabled(can_del, egui::Button::new("Delete")).clicked() {
-            app.ai_config.delete_active_profile();
-            let _ = save_ai_config(&app.ai_config);
-        }
-    });
-
-    ui.add_space(4.0);
-    let show_key = app.ai_show_api_key;
-    let mut changed = false;
-    {
-        let profile = app.ai_config.active_profile_mut();
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new("Saved AI Profiles").strong());
+        ui.add_space(4.0);
 
         ui.horizontal(|ui| {
-            ui.label("Profile Name:");
-            if ui
-                .add(egui::TextEdit::singleline(&mut profile.name).desired_width(240.0))
-                .changed()
-            {
-                changed = true;
-            }
-        });
-
-        ui.horizontal(|ui| {
-            ui.label("Provider:");
-            let prev = profile.provider;
-            egui::ComboBox::from_id_salt("ai_provider_combo")
-                .selected_text(profile.provider.display_name())
-                .width(240.0)
+            egui::ComboBox::from_id_salt("ai_saved_profile_combo")
+                .selected_text(active_label)
+                .width(270.0)
                 .show_ui(ui, |ui| {
-                    for &preset in AiProviderPreset::ALL {
-                        ui.selectable_value(&mut profile.provider, preset, preset.display_name());
+                    for (id, name, provider) in &profiles_meta {
+                        let lbl = format!("{name} ({})", provider.display_name());
+                        if ui.selectable_label(active_id == *id, lbl).clicked() {
+                            app.ai_config.select_profile(id);
+                            let _ = save_ai_config(&app.ai_config);
+                        }
                     }
                 });
-            if profile.provider != prev {
-                profile.model.clear();
-                changed = true;
+            if ui.button("+ New").clicked() {
+                let cur_provider = app.ai_config.active_provider();
+                app.ai_config.add_profile(cur_provider);
+                let _ = save_ai_config(&app.ai_config);
+            }
+            let can_del = app.ai_config.profiles.len() > 1;
+            if ui.add_enabled(can_del, egui::Button::new("Delete")).clicked() {
+                app.ai_config.delete_active_profile();
+                let _ = save_ai_config(&app.ai_config);
             }
         });
 
-        if profile.provider.supports_custom_endpoint() {
-            ui.horizontal(|ui| {
-                ui.label("Endpoint:");
+        ui.add_space(6.0);
+        let show_key = app.ai_show_api_key;
+        let mut changed = false;
+        let profile = app.ai_config.active_profile_mut();
+
+        Grid::new("ai_profile_grid")
+            .num_columns(2)
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Profile Name:");
                 if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut profile.custom_endpoint)
-                            .hint_text("Optional custom OpenAI-compatible base URL")
-                            .desired_width(f32::INFINITY),
-                    )
+                    .add(egui::TextEdit::singleline(&mut profile.name).desired_width(300.0))
                     .changed()
                 {
                     changed = true;
                 }
+                ui.end_row();
+
+                ui.label("Provider:");
+                let prev = profile.provider;
+                egui::ComboBox::from_id_salt("ai_provider_combo")
+                    .selected_text(profile.provider.display_name())
+                    .width(300.0)
+                    .show_ui(ui, |ui| {
+                        for &preset in AiProviderPreset::ALL {
+                            ui.selectable_value(&mut profile.provider, preset, preset.display_name());
+                        }
+                    });
+                if profile.provider != prev {
+                    profile.model.clear();
+                    changed = true;
+                }
+                ui.end_row();
+
+                if profile.provider.supports_custom_endpoint() {
+                    ui.label("Endpoint:");
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut profile.custom_endpoint)
+                                .hint_text("Optional custom OpenAI-compatible base URL")
+                                .desired_width(300.0),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    ui.end_row();
+                }
+
+                let requires_key = profile.provider.requires_api_key();
+                ui.label("API Key:");
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut profile.api_key)
+                                .password(!show_key)
+                                .hint_text(if requires_key {
+                                    "Paste provider API key..."
+                                } else {
+                                    "Optional for local/custom..."
+                                })
+                                .desired_width(245.0),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui.button(if show_key { "Hide" } else { "Show" }).clicked() {
+                        app.ai_show_api_key = !app.ai_show_api_key;
+                    }
+                });
+                ui.end_row();
             });
+
+        if changed {
+            let _ = save_ai_config(&app.ai_config);
         }
 
-        let requires_key = profile.provider.requires_api_key();
-        ui.horizontal(|ui| {
-            ui.label("API Key:");
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut profile.api_key)
-                        .password(!show_key)
-                        .hint_text(if requires_key {
-                            "Paste provider API key..."
-                        } else {
-                            "Optional for local/custom..."
-                        })
-                        .desired_width(275.0),
-                )
-                .changed()
-            {
-                changed = true;
-            }
-            if ui.button(if show_key { "Hide" } else { "Show" }).clicked() {
-                app.ai_show_api_key = !app.ai_show_api_key;
-            }
-        });
-    }
-
-    if changed {
-        let _ = save_ai_config(&app.ai_config);
-    }
-
-    let key_saved = !app.ai_config.active_profile().api_key.trim().is_empty();
-    let msg = if key_saved || !app.ai_config.active_provider().requires_api_key() {
-        RichText::new("Profile & API key auto-saved locally.")
-            .small()
-            .color(pal.ok)
-    } else {
-        RichText::new("Enter an API key for this provider to fetch models & translate.")
-            .small()
-            .color(pal.warn)
-    };
-    ui.label(msg);
+        let key_ok = !app.ai_config.active_profile().api_key.trim().is_empty()
+            || !app.ai_config.active_provider().requires_api_key();
+        let status = if key_ok {
+            RichText::new("Profile & API key saved locally.").small().color(pal.ok)
+        } else {
+            RichText::new("Enter an API key to fetch online models & translate.")
+                .small()
+                .color(pal.warn)
+        };
+        ui.label(status);
+    });
 }

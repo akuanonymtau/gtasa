@@ -86,11 +86,7 @@ impl AiConfig {
 
     pub fn active_profile_mut(&mut self) -> &mut AiProfile {
         self.ensure_valid();
-        let idx = self
-            .profiles
-            .iter()
-            .position(|p| p.id == self.active_profile_id)
-            .unwrap_or(0);
+        let idx = self.profiles.iter().position(|p| p.id == self.active_profile_id).unwrap_or(0);
         &mut self.profiles[idx]
     }
 
@@ -195,5 +191,10 @@ pub fn save_ai_config(cfg: &AiConfig) -> Result<PathBuf, AiError> {
     let data = serde_json::to_vec_pretty(cfg)
         .map_err(|e| AiError::InvalidResponse(format!("failed to serialize AI config: {e}")))?;
     fs::write(&path, data)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
     Ok(path)
 }

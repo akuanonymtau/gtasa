@@ -1,6 +1,7 @@
 //! App actions, GXT file loading, selection, and saving.
 
 use crate::app::GtasaEditorApp;
+use crate::prefs::save_prefs;
 use gtasa_service::{EntryQuery, EntryRowDto, SaveOptions};
 use std::path::Path;
 
@@ -10,17 +11,15 @@ impl GtasaEditorApp {
             Ok(meta) => {
                 self.metadata = Some(meta);
                 self.tables = self.service.list_tables().unwrap_or_default();
-                if !self
-                    .tables
-                    .iter()
-                    .any(|t| Some(&t.name) == self.selected_table.as_ref())
-                {
+                if !self.tables.iter().any(|t| Some(&t.name) == self.selected_table.as_ref()) {
                     self.selected_table = self.tables.first().map(|t| t.name.clone());
                 }
                 self.selected_entry = None;
                 self.editor_buffer.clear();
                 self.editor_dirty = false;
                 self.external_reload_banner = false;
+                self.prefs.push_recent(path);
+                save_prefs(&self.prefs);
                 self.refresh_rows();
                 self.watcher.watch_parent_of(path);
                 self.set_status(format!("Loaded {}", path.display()), false);
@@ -57,18 +56,14 @@ impl GtasaEditorApp {
             use_regex: self.use_regex,
             filter: self.filter_kind,
             offset: 0,
-            limit: 20_000,
+            limit: usize::MAX,
         };
         match self.service.query_entries(&query) {
             Ok(page) => {
                 self.total_matched = page.total_matched;
                 self.rows = page.entries;
                 if let Some((sel_tbl, sel_crc)) = &self.selected_entry {
-                    if let Some(row) = self
-                        .rows
-                        .iter()
-                        .find(|r| &r.table == sel_tbl && r.crc32 == *sel_crc)
-                    {
+                    if let Some(row) = self.rows.iter().find(|r| &r.table == sel_tbl && r.crc32 == *sel_crc) {
                         if !self.editor_dirty {
                             self.editor_buffer = row.text.clone();
                         }
@@ -96,10 +91,7 @@ impl GtasaEditorApp {
         let Some((table, crc)) = self.selected_entry.clone() else {
             return;
         };
-        match self
-            .service
-            .update_entry(&table, crc, self.editor_buffer.clone())
-        {
+        match self.service.update_entry(&table, crc, self.editor_buffer.clone()) {
             Ok(_) => {
                 self.editor_dirty = false;
                 self.sync_after_service_change();
@@ -113,11 +105,7 @@ impl GtasaEditorApp {
         let Some((cur_tbl, cur_crc)) = &self.selected_entry else {
             return;
         };
-        if let Some(idx) = self
-            .rows
-            .iter()
-            .position(|r| &r.table == cur_tbl && r.crc32 == *cur_crc)
-        {
+        if let Some(idx) = self.rows.iter().position(|r| &r.table == cur_tbl && r.crc32 == *cur_crc) {
             if idx + 1 < self.rows.len() {
                 let next = self.rows[idx + 1].clone();
                 self.select_row(&next);
@@ -164,6 +152,47 @@ impl GtasaEditorApp {
                 self.watcher.suppress_next = false;
                 self.set_status(format!("Save blocked: {e}"), true);
             }
+        }
+    }
+
+    pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        use egui::{Key, Modifiers};
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::S)) {
+            self.save_document_as();
+        } else if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S)) {
+            self.save_document();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::O)) {
+            self.prompt_open_gxt();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::F)) {
+            self.focus_search_requested = true;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::H)) {
+            self.find_replace_open = true;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F3)) {
+            self.jump_next_untranslated();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F4)) {
+            self.jump_next_issue();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Z)) {
+            if let Ok(Some((t, c))) = self.service.undo() {
+                self.editor_dirty = false;
+                self.selected_entry = Some((t, c));
+                self.sync_after_service_change();
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Y)) {
+            if let Ok(Some((t, c))) = self.service.redo() {
+                self.editor_dirty = false;
+                self.selected_entry = Some((t, c));
+                self.sync_after_service_change();
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter)) {
+            self.commit_and_next();
         }
     }
 }

@@ -1909,6 +1909,8 @@ dependencies = [
  "gtasa-service",
  "notify",
  "rfd",
+ "serde",
+ "serde_json",
  "winresource",
 ]
 

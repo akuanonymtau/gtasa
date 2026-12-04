@@ -2,11 +2,15 @@
 
 pub mod client;
 pub mod config;
+pub mod filter;
+pub mod languages;
 pub mod prompt;
 pub mod providers;
 
-pub use client::{fetch_available_models, translate_batch};
+pub use client::{fetch_available_models, translate_batch, translate_batch_resilient};
 pub use config::{ai_config_path, load_ai_config, save_ai_config, AiConfig, AiProfile};
+pub use filter::is_translatable_entry;
+pub use languages::{filter_languages, LanguageOption, LANGUAGE_CATALOG};
 pub use prompt::{AiTranslationInput, AiTranslationOutput};
 pub use providers::AiProviderPreset;
 

@@ -28,6 +28,9 @@ pub fn render_tables_panel(app: &mut GtasaEditorApp, ctx: &egui::Context) {
                     .selectable_label(app.selected_table.is_none(), "All Tables")
                     .clicked()
                 {
+                    if app.editor_dirty {
+                        app.commit_editor_buffer();
+                    }
                     app.selected_table = None;
                     app.refresh_rows();
                 }
@@ -53,6 +56,9 @@ pub fn render_tables_panel(app: &mut GtasaEditorApp, ctx: &egui::Context) {
                     }
                 }
                 if let Some(tbl) = clicked_table {
+                    if app.editor_dirty {
+                        app.commit_editor_buffer();
+                    }
                     app.selected_table = Some(tbl);
                     app.refresh_rows();
                 }

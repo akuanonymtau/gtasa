@@ -1,10 +1,11 @@
-//! Background worker for non-blocking AI model discovery and GXT translation.
+//! Multi-channel background worker for concurrent AI model discovery and translation.
 
 use gtasa_service::{
-    fetch_available_models, translate_batch, AiConfig, AiTranslationInput, AiTranslationOutput,
+    fetch_available_models, translate_batch, translate_batch_resilient, AiConfig,
+    AiTranslationInput, AiTranslationOutput,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 
 pub enum AiWorkerEvent {
@@ -21,16 +22,18 @@ pub enum AiWorkerEvent {
         done: usize,
         total: usize,
         outputs: Vec<AiTranslationOutput>,
+        item_errors: usize,
     },
     BatchFinished {
         total_applied: usize,
+        total_failed: usize,
         cancelled: bool,
         error: Option<String>,
     },
 }
 
 pub struct AiWorker {
-    rx: Option<Receiver<AiWorkerEvent>>,
+    receivers: Vec<Receiver<AiWorkerEvent>>,
     cancel_flag: Arc<AtomicBool>,
     pub fetching_models: bool,
     pub translating_single: bool,
@@ -42,7 +45,7 @@ pub struct AiWorker {
 impl AiWorker {
     pub fn new() -> Self {
         Self {
-            rx: None,
+            receivers: Vec::new(),
             cancel_flag: Arc::new(AtomicBool::new(false)),
             fetching_models: false,
             translating_single: false,
@@ -62,7 +65,7 @@ impl AiWorker {
 
     pub fn fetch_models(&mut self, cfg: AiConfig, ctx: egui::Context) {
         let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.receivers.push(rx);
         self.fetching_models = true;
         let profile_id = cfg.active_profile().id.clone();
 
@@ -83,7 +86,7 @@ impl AiWorker {
         ctx: egui::Context,
     ) {
         let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.receivers.push(rx);
         self.translating_single = true;
         let table = input.table.clone();
         let crc32 = input.crc32;
@@ -112,7 +115,7 @@ impl AiWorker {
         ctx: egui::Context,
     ) {
         let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.receivers.push(rx);
         self.cancel_flag = Arc::new(AtomicBool::new(false));
         let cancel = self.cancel_flag.clone();
 
@@ -123,25 +126,28 @@ impl AiWorker {
         std::thread::spawn(move || {
             let chunk_size = cfg.batch_size.clamp(1, 40);
             let total = items.len();
-            let mut done = 0;
-            let mut total_applied = 0;
-            let mut error: Option<String> = None;
-            let mut cancelled = false;
+            let (mut done, mut total_applied, mut total_failed) = (0, 0, 0);
+            let (mut error, mut cancelled) = (None, false);
 
             for chunk in items.chunks(chunk_size) {
                 if cancel.load(Ordering::SeqCst) {
                     cancelled = true;
                     break;
                 }
-                match translate_batch(&cfg, chunk) {
-                    Ok(outputs) => {
+                match translate_batch_resilient(&cfg, chunk) {
+                    Ok(results) => {
+                        let mut outputs = Vec::new();
+                        let mut item_errors = 0;
+                        for r in results {
+                            match r {
+                                Ok(o) => outputs.push(o),
+                                Err(_) => item_errors += 1,
+                            }
+                        }
                         done += chunk.len();
                         total_applied += outputs.len();
-                        let _ = tx.send(AiWorkerEvent::BatchChunk {
-                            done,
-                            total,
-                            outputs,
-                        });
+                        total_failed += item_errors;
+                        let _ = tx.send(AiWorkerEvent::BatchChunk { done, total, outputs, item_errors });
                         ctx.request_repaint();
                     }
                     Err(e) => {
@@ -151,31 +157,33 @@ impl AiWorker {
                 }
             }
 
-            let _ = tx.send(AiWorkerEvent::BatchFinished {
-                total_applied,
-                cancelled,
-                error,
-            });
+            let _ = tx.send(AiWorkerEvent::BatchFinished { total_applied, total_failed, cancelled, error });
             ctx.request_repaint();
         });
     }
 
     pub fn drain_events(&mut self, ctx: &egui::Context) -> Vec<AiWorkerEvent> {
         let mut events = Vec::new();
-        if let Some(rx) = &self.rx {
-            while let Ok(ev) = rx.try_recv() {
-                match &ev {
-                    AiWorkerEvent::ModelsFetched { .. } => self.fetching_models = false,
-                    AiWorkerEvent::SingleTranslated { .. } => self.translating_single = false,
-                    AiWorkerEvent::BatchChunk { done, total, .. } => {
-                        self.batch_done = *done;
-                        self.batch_total = *total;
+        self.receivers.retain(|rx| {
+            loop {
+                match rx.try_recv() {
+                    Ok(ev) => {
+                        match &ev {
+                            AiWorkerEvent::ModelsFetched { .. } => self.fetching_models = false,
+                            AiWorkerEvent::SingleTranslated { .. } => self.translating_single = false,
+                            AiWorkerEvent::BatchChunk { done, total, .. } => {
+                                self.batch_done = *done;
+                                self.batch_total = *total;
+                            }
+                            AiWorkerEvent::BatchFinished { .. } => self.batch_running = false,
+                        }
+                        events.push(ev);
                     }
-                    AiWorkerEvent::BatchFinished { .. } => self.batch_running = false,
+                    Err(TryRecvError::Empty) => return true,
+                    Err(TryRecvError::Disconnected) => return false,
                 }
-                events.push(ev);
             }
-        }
+        });
         if self.is_busy() {
             ctx.request_repaint();
         }

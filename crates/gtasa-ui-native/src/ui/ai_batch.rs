@@ -3,7 +3,7 @@
 use crate::app::GtasaEditorApp;
 use crate::theme::Palette;
 use egui::RichText;
-use gtasa_service::{AiTranslationInput, EntryFilterKind, EntryQuery};
+use gtasa_service::{is_translatable_entry, AiTranslationInput, EntryFilterKind, EntryQuery};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BatchScope {
@@ -130,7 +130,6 @@ fn collect_batch_inputs(app: &GtasaEditorApp) -> Vec<AiTranslationInput> {
         BatchScope::CurrentFilteredRows => app.rows.clone(),
         BatchScope::UntranslatedInTable | BatchScope::AllInTable | BatchScope::ModifiedInTable => {
             let filter = match app.ai_batch_scope {
-                BatchScope::UntranslatedInTable => EntryFilterKind::Untranslated,
                 BatchScope::ModifiedInTable => EntryFilterKind::Modified,
                 _ => EntryFilterKind::All,
             };
@@ -140,7 +139,7 @@ fn collect_batch_inputs(app: &GtasaEditorApp) -> Vec<AiTranslationInput> {
                 use_regex: false,
                 filter,
                 offset: 0,
-                limit: 20_000,
+                limit: usize::MAX,
             };
             app.service
                 .query_entries(&query)
@@ -156,6 +155,22 @@ fn collect_batch_inputs(app: &GtasaEditorApp) -> Vec<AiTranslationInput> {
     };
 
     rows.into_iter()
+        .filter(|row| {
+            let source = row.reference_text.as_deref().unwrap_or(&row.text);
+            if !is_translatable_entry(source) {
+                return false;
+            }
+            if app.ai_batch_scope == BatchScope::UntranslatedInTable {
+                if row.ai_pending {
+                    return false;
+                }
+                return match &row.reference_text {
+                    Some(ref_txt) => &row.text == ref_txt,
+                    None => !row.modified,
+                };
+            }
+            true
+        })
         .take(limit)
         .map(|row| {
             let source_text = row.reference_text.clone().unwrap_or_else(|| row.text.clone());

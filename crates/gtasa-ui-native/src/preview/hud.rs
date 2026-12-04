@@ -2,7 +2,7 @@
 
 use crate::theme::gtasa_color_for_code;
 use egui::text::LayoutJob;
-use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Stroke, TextFormat, Ui};
+use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Stroke, TextFormat, Ui};
 use gtasa_core::{parse_tokens, Token, TokenKind};
 
 pub fn render_gtasa_hud_preview(ui: &mut Ui, text: &str) {
@@ -12,10 +12,20 @@ pub fn render_gtasa_hud_preview(ui: &mut Ui, text: &str) {
     } else {
         "Preview: HUD / Help Box"
     };
-    ui.label(egui::RichText::new(mode_label).small().weak());
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(mode_label).small().weak());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                egui::RichText::new("16:9 HUD")
+                    .monospace()
+                    .small()
+                    .color(Color32::from_rgb(110, 120, 140)),
+            );
+        });
+    });
 
     let desired_width = ui.available_width().max(220.0);
-    let desired_height = (desired_width * 9.0 / 16.0).clamp(135.0, 190.0);
+    let desired_height = (desired_width * 9.0 / 16.0).clamp(130.0, 185.0);
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(desired_width, desired_height), egui::Sense::hover());
 
@@ -35,7 +45,7 @@ pub fn render_gtasa_hud_preview(ui: &mut Ui, text: &str) {
     painter.rect_filled(horizon, CornerRadius::ZERO, Color32::from_rgb(13, 16, 21));
 
     let mut job = build_in_game_layout_job(text);
-    job.wrap.max_width = (rect.width() - if is_subtitle { 28.0 } else { 44.0 }).max(120.0);
+    job.wrap.max_width = (rect.width() - if is_subtitle { 28.0 } else { 40.0 }).max(120.0);
     let galley = painter.layout_job(job);
 
     if is_subtitle {
@@ -66,14 +76,6 @@ pub fn render_gtasa_hud_preview(ui: &mut Ui, text: &str) {
             Color32::WHITE,
         );
     }
-
-    painter.text(
-        Pos2::new(rect.right() - 8.0, rect.top() + 6.0),
-        Align2::RIGHT_TOP,
-        "16:9 HUD",
-        FontId::new(10.0, FontFamily::Monospace),
-        Color32::from_rgb(110, 120, 140),
-    );
 }
 
 fn build_in_game_layout_job(text: &str) -> LayoutJob {

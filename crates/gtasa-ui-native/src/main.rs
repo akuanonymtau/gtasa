@@ -5,6 +5,8 @@ mod actions;
 mod ai_events;
 mod ai_worker;
 mod app;
+mod file_ops;
+mod prefs;
 mod preview;
 mod theme;
 mod ui;

@@ -4,4 +4,4 @@ pub mod service;
 
 pub use ai::*;
 pub use dto::*;
-pub use service::{GtasaService, ServiceError};
+pub use service::{tools::ReplaceResult, GtasaService, ServiceError};

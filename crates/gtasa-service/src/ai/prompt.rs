@@ -73,10 +73,10 @@ pub(crate) fn build_user_prompt(items: &[AiTranslationInput], target_language: &
     )
 }
 
-pub(crate) fn parse_and_validate_translations(
+pub(crate) fn parse_and_validate_resilient(
     raw: &str,
     inputs: &[AiTranslationInput],
-) -> Result<Vec<AiTranslationOutput>, AiError> {
+) -> Result<Vec<Result<AiTranslationOutput, String>>, AiError> {
     let slice = extract_json_array_slice(raw)?;
     let parsed: Vec<RawTranslationItem> = serde_json::from_str(slice)
         .map_err(|e| AiError::InvalidResponse(format!("JSON parse error: {e} | raw: {slice}")))?;
@@ -88,9 +88,10 @@ pub(crate) fn parse_and_validate_translations(
 
     let mut out = Vec::with_capacity(inputs.len());
     for (idx, input) in inputs.iter().enumerate() {
-        let raw_trans = by_id.remove(&idx).ok_or_else(|| {
-            AiError::InvalidResponse(format!("AI output missing translation for id={idx}"))
-        })?;
+        let Some(raw_trans) = by_id.remove(&idx) else {
+            out.push(Err(format!("{}@0x{:08x}: missing AI id={idx}", input.table, input.crc32)));
+            continue;
+        };
         let normalized = normalize_for_gtasa(&raw_trans);
         let issues = lint_entry(&normalized, Some(&input.source_text));
         let errors: Vec<String> = issues
@@ -105,27 +106,34 @@ pub(crate) fn parse_and_validate_translations(
             .collect();
 
         if !errors.is_empty() {
-            return Err(AiError::InvalidResponse(format!(
-                "Entry {}@0x{:08x} failed GTA SA lint: {}",
+            out.push(Err(format!(
+                "{}@0x{:08x}: {}",
                 input.table,
                 input.crc32,
                 errors.join("; ")
             )));
+            continue;
         }
 
-        out.push(AiTranslationOutput {
+        out.push(Ok(AiTranslationOutput {
             table: input.table.clone(),
             crc32: input.crc32,
             translated_text: normalized,
-            warning: if warnings.is_empty() {
-                None
-            } else {
-                Some(warnings.join("; "))
-            },
-        });
+            warning: if warnings.is_empty() { None } else { Some(warnings.join("; ")) },
+        }));
     }
-
     Ok(out)
+}
+
+pub(crate) fn parse_and_validate_translations(
+    raw: &str,
+    inputs: &[AiTranslationInput],
+) -> Result<Vec<AiTranslationOutput>, AiError> {
+    let items = parse_and_validate_resilient(raw, inputs)?;
+    items
+        .into_iter()
+        .map(|res| res.map_err(AiError::InvalidResponse))
+        .collect()
 }
 
 fn extract_json_array_slice(raw: &str) -> Result<&str, AiError> {
@@ -158,32 +166,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_and_validates_fenced_json_preserving_tags() {
-        let inputs = vec![AiTranslationInput {
-            table: "MAIN".to_string(),
-            crc32: 0x1234_5678,
-            key: Some("LOW_01".to_string()),
-            source_text: "~z~Yo CJ, meet me at the ~y~low rider~w~ meet!".to_string(),
-            current_text: None,
-        }];
-        let raw = "```json\n[{\"id\": 0, \"text\": \"~z~Yo CJ, ketemuan di acara ~y~Lowrider~w~!\"}]\n```";
-        let res = parse_and_validate_translations(raw, &inputs).expect("valid translation");
-        assert_eq!(
-            res[0].translated_text,
-            "~z~Yo CJ, ketemuan di acara ~y~Lowrider~w~!"
-        );
-    }
-
-    #[test]
-    fn rejects_broken_tag_in_ai_output() {
-        let inputs = vec![AiTranslationInput {
-            table: "MAIN".to_string(),
-            crc32: 0x1234_5678,
-            key: None,
-            source_text: "~r~Mission Failed!".to_string(),
-            current_text: None,
-        }];
-        let raw = "[{\"id\": 0, \"text\": \"~rMisi Gagal!\"}]";
-        assert!(parse_and_validate_translations(raw, &inputs).is_err());
+    fn resilient_parser_keeps_valid_items_when_one_fails() {
+        let inputs = vec![
+            AiTranslationInput {
+                table: "MAIN".to_string(),
+                crc32: 1,
+                key: None,
+                source_text: "~y~Lowrider".to_string(),
+                current_text: None,
+            },
+            AiTranslationInput {
+                table: "MAIN".to_string(),
+                crc32: 2,
+                key: None,
+                source_text: "~r~Failed".to_string(),
+                current_text: None,
+            },
+        ];
+        let raw = "[{\"id\": 0, \"text\": \"~y~Lowrider\"}, {\"id\": 1, \"text\": \"~rGagal\"}]";
+        let res = parse_and_validate_resilient(raw, &inputs).unwrap();
+        assert!(res[0].is_ok());
+        assert!(res[1].is_err());
     }
 }

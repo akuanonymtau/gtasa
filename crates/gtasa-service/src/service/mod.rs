@@ -1,9 +1,10 @@
 //! Stateful, UI-agnostic session controller for GTA SA GXT editing.
 
-mod patch;
-mod query;
-mod storage;
-mod validate;
+pub mod patch;
+pub mod query;
+pub mod storage;
+pub mod tools;
+pub mod validate;
 
 #[cfg(test)]
 mod tests;

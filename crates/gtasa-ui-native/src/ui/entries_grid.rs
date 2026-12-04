@@ -1,8 +1,8 @@
-//! Center virtualized entry grid and status bar.
+//! Center virtualized entry grid (full-row selection) and status bar.
 
 use crate::app::GtasaEditorApp;
 use crate::theme::Palette;
-use egui::{Color32, FontFamily, FontId, Key, RichText};
+use egui::{Color32, FontFamily, FontId, Key, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use gtasa_core::LintSeverity;
 use gtasa_service::EntryRowDto;
@@ -49,7 +49,7 @@ pub fn render_entries_grid(app: &mut GtasaEditorApp, ctx: &egui::Context, pal: &
                     );
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("Click 'Open .gxt' above to load american.gxt or another GXT v4 file.")
+                        RichText::new("Use File -> Open .gxt (Ctrl+O) to load american.gxt or any GXT v4 file.")
                             .weak(),
                     );
                 });
@@ -64,70 +64,75 @@ pub fn render_entries_grid(app: &mut GtasaEditorApp, ctx: &egui::Context, pal: &
         }
 
         let tbl_label = app.selected_table.as_deref().unwrap_or("All Tables");
-        ui.label(
-            RichText::new(format!("{tbl_label} — {} matched", app.total_matched))
-                .small()
-                .strong(),
-        );
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{tbl_label} — {} entries", app.total_matched)).small().strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new("Click any row to edit • Arrow Up/Down to navigate").small().weak());
+            });
+        });
         ui.add_space(4.0);
 
         let has_ref = app.metadata.as_ref().is_some_and(|m| m.reference_path.is_some());
+        let show_table_col = !has_ref && app.selected_table.is_none();
         let mut clicked_row: Option<EntryRowDto> = None;
         let selected_key = app.selected_entry.clone();
 
         let mut table = TableBuilder::new(ui)
             .striped(true)
             .resizable(true)
+            .sense(Sense::click())
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::exact(28.0))
-            .column(Column::initial(118.0).at_least(90.0));
-        table = if has_ref {
-            table.column(Column::initial(220.0).at_least(120.0))
-        } else {
-            table.column(Column::initial(78.0).at_least(65.0))
-        };
-        table = table.column(Column::remainder().at_least(180.0));
+            .column(Column::exact(30.0))
+            .column(Column::initial(120.0).at_least(90.0));
+        if has_ref {
+            table = table.column(Column::initial(220.0).at_least(120.0));
+        } else if show_table_col {
+            table = table.column(Column::initial(82.0).at_least(65.0));
+        }
+        table = table.column(Column::remainder().at_least(200.0));
 
         table
             .header(24.0, |mut header| {
                 header.col(|ui| { ui.label(RichText::new("St").small().strong()); });
                 header.col(|ui| { ui.label(RichText::new("Key / CRC32").small().strong()); });
-                header.col(|ui| {
-                    ui.label(RichText::new(if has_ref { "Reference" } else { "Table" }).small().strong());
-                });
+                if has_ref {
+                    header.col(|ui| { ui.label(RichText::new("Reference").small().strong()); });
+                } else if show_table_col {
+                    header.col(|ui| { ui.label(RichText::new("Table").small().strong()); });
+                }
                 header.col(|ui| { ui.label(RichText::new("Text").small().strong()); });
             })
             .body(|body| {
-                body.rows(24.0, app.rows.len(), |mut row_ui| {
+                body.rows(25.0, app.rows.len(), |mut row_ui| {
                     let row = &app.rows[row_ui.index()];
                     let is_selected = selected_key.as_ref() == Some(&(row.table.clone(), row.crc32));
                     row_ui.set_selected(is_selected);
 
                     row_ui.col(|ui| {
                         let (glyph, color) = status_glyph(row, pal);
-                        ui.label(RichText::new(glyph).small().color(color).strong());
+                        ui.add(egui::Label::new(RichText::new(glyph).small().color(color).strong()).selectable(false));
                     });
                     row_ui.col(|ui| {
                         let label = row.key.as_deref().unwrap_or(row.crc32_hex.as_str());
-                        if clickable_cell(ui, RichText::new(label).monospace().small()) {
-                            clicked_row = Some(row.clone());
-                        }
+                        ui.add(egui::Label::new(RichText::new(label).monospace().small()).truncate().selectable(false));
                     });
+                    if has_ref || show_table_col {
+                        row_ui.col(|ui| {
+                            let txt = if has_ref {
+                                row.reference_text.as_deref().unwrap_or("")
+                            } else {
+                                row.table.as_str()
+                            };
+                            ui.add(egui::Label::new(RichText::new(txt).small().weak()).truncate().selectable(false));
+                        });
+                    }
                     row_ui.col(|ui| {
-                        let txt = if has_ref {
-                            row.reference_text.as_deref().unwrap_or("")
-                        } else {
-                            row.table.as_str()
-                        };
-                        if clickable_cell(ui, RichText::new(txt).small().weak()) {
-                            clicked_row = Some(row.clone());
-                        }
+                        ui.add(egui::Label::new(RichText::new(&row.text).small()).truncate().selectable(false));
                     });
-                    row_ui.col(|ui| {
-                        if clickable_cell(ui, RichText::new(&row.text).small()) {
-                            clicked_row = Some(row.clone());
-                        }
-                    });
+
+                    if row_ui.response().clicked() {
+                        clicked_row = Some(row.clone());
+                    }
                 });
             });
 
@@ -135,11 +140,6 @@ pub fn render_entries_grid(app: &mut GtasaEditorApp, ctx: &egui::Context, pal: &
             app.select_row(&r);
         }
     });
-}
-
-fn clickable_cell(ui: &mut egui::Ui, text: RichText) -> bool {
-    ui.add(egui::Label::new(text).truncate().sense(egui::Sense::click()))
-        .clicked()
 }
 
 fn status_glyph(row: &EntryRowDto, pal: &Palette) -> (&'static str, Color32) {
@@ -152,6 +152,6 @@ fn status_glyph(row: &EntryRowDto, pal: &Palette) -> (&'static str, Color32) {
     } else if row.modified {
         ("●", pal.modified)
     } else {
-        ("•", Color32::from_rgb(90, 98, 112))
+        ("•", Color32::from_rgb(130, 140, 158))
     }
 }

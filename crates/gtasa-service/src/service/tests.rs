@@ -74,5 +74,16 @@ fn service_query_undo_redo_and_strict_patch_work() {
     let reloaded = svc.reload_from_disk().expect("reload");
     assert_eq!(reloaded.ai_pending_count, 1);
 
+    let dry = svc
+        .find_and_replace(Some("MAIN"), "Permainan", "Game", false, true, true)
+        .expect("dry replace");
+    assert_eq!(dry.matched_entries, 1);
+    assert_eq!(dry.updated_entries, 0);
+
+    let applied = svc
+        .find_and_replace(Some("MAIN"), "Permainan", "Game", false, true, false)
+        .expect("apply replace");
+    assert_eq!(applied.updated_entries, 1);
+
     let _ = fs::remove_dir_all(dir);
 }

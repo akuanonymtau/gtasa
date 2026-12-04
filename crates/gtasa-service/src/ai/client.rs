@@ -1,21 +1,29 @@
-//! Pure-SDK client wrapper over `genai::Client` for live model discovery and chat translation.
+//! Pure-SDK client wrapper over `genai::Client` with shared Tokio runtime.
 
 use super::config::{AiConfig, AiProfile};
 use super::prompt::{
-    build_system_prompt, build_user_prompt, parse_and_validate_translations, AiTranslationInput,
-    AiTranslationOutput,
+    build_system_prompt, build_user_prompt, parse_and_validate_resilient,
+    parse_and_validate_translations, AiTranslationInput, AiTranslationOutput,
 };
 use super::providers::AiProviderPreset;
 use super::AiError;
 use genai::chat::{ChatMessage, ChatOptions, ChatRequest};
 use genai::resolver::{AuthData, Endpoint, ProviderConfig, ServiceTargetResolver};
 use genai::{Client, ModelIden, ServiceTarget};
+use std::sync::OnceLock;
+use tokio::runtime::Runtime;
+
+static RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
 
 fn run_async<F: std::future::Future>(fut: F) -> Result<F::Output, AiError> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| AiError::Sdk(format!("failed to create async runtime: {e}")))?;
+    let rt_res = RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|e| format!("failed to init Tokio runtime: {e}"))
+    });
+    let rt = rt_res.as_ref().map_err(|e| AiError::Sdk(e.clone()))?;
     Ok(rt.block_on(fut))
 }
 
@@ -106,14 +114,7 @@ pub fn fetch_available_models(cfg: &AiConfig) -> Result<Vec<String>, AiError> {
     Ok(models)
 }
 
-/// Translate or naturalize a batch of GXT entries using the active AI profile via `genai`.
-pub fn translate_batch(
-    cfg: &AiConfig,
-    items: &[AiTranslationInput],
-) -> Result<Vec<AiTranslationOutput>, AiError> {
-    if items.is_empty() {
-        return Ok(Vec::new());
-    }
+fn exec_raw_chat(cfg: &AiConfig, items: &[AiTranslationInput]) -> Result<String, AiError> {
     let profile = cfg.active_profile();
     let key = validate_profile(profile)?;
     let model_name = profile.model.trim();
@@ -126,21 +127,39 @@ pub fn translate_batch(
     let adapter = profile.provider.adapter_kind();
     let client = build_client(profile, key);
     let model = ModelIden::new(adapter, model_name.to_string());
-
-    let system_prompt = build_system_prompt(cfg);
-    let user_prompt = build_user_prompt(items, &cfg.target_language);
     let chat_req = ChatRequest::new(vec![
-        ChatMessage::system(system_prompt),
-        ChatMessage::user(user_prompt),
+        ChatMessage::system(build_system_prompt(cfg)),
+        ChatMessage::user(build_user_prompt(items, &cfg.target_language)),
     ]);
     let options = ChatOptions::default().with_temperature(cfg.temperature as f64);
 
     let res = run_async(client.exec_chat(model, chat_req, Some(&options)))?
         .map_err(|e| AiError::Sdk(e.to_string()))?;
 
-    let raw_text = res
-        .first_text()
-        .ok_or_else(|| AiError::InvalidResponse("AI returned empty response".to_string()))?;
+    res.first_text()
+        .map(str::to_string)
+        .ok_or_else(|| AiError::InvalidResponse("AI returned empty response".to_string()))
+}
 
-    parse_and_validate_translations(raw_text, items)
+pub fn translate_batch(
+    cfg: &AiConfig,
+    items: &[AiTranslationInput],
+) -> Result<Vec<AiTranslationOutput>, AiError> {
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let raw = exec_raw_chat(cfg, items)?;
+    parse_and_validate_translations(&raw, items)
+}
+
+/// Per-item resilient batch translation so one bad LLM entry doesn't discard valid entries.
+pub fn translate_batch_resilient(
+    cfg: &AiConfig,
+    items: &[AiTranslationInput],
+) -> Result<Vec<Result<AiTranslationOutput, String>>, AiError> {
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let raw = exec_raw_chat(cfg, items)?;
+    parse_and_validate_resilient(&raw, items)
 }
