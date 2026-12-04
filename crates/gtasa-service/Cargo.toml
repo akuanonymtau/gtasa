@@ -9,5 +9,7 @@ gtasa-core = { path = "../gtasa-core" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+genai.workspace = true
 regex.workspace = true
 time.workspace = true
+tokio.workspace = true

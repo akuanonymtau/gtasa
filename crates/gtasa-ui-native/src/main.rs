@@ -1,9 +1,14 @@
 //! Native desktop entrypoint for `gtasa-editor` (Zero Node / Zero React).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
+mod ai_events;
+mod ai_worker;
 mod app;
 mod preview;
 mod theme;
+mod ui;
+mod watcher;
 
 use app::GtasaEditorApp;
 use std::path::PathBuf;
