@@ -1,9 +1,9 @@
-//! Top toolbar, filter strip, AI menu button, and external-reload banner.
+//! Top toolbar, quick AI profile switcher, filter strip, and external-reload banner.
 
 use crate::app::GtasaEditorApp;
 use crate::theme::{apply_theme, Palette};
 use egui::{FontFamily, FontId, RichText};
-use gtasa_service::EntryFilterKind;
+use gtasa_service::{save_ai_config, EntryFilterKind};
 use std::path::Path;
 
 pub fn render_top_toolbar(app: &mut GtasaEditorApp, ctx: &egui::Context, pal: &Palette) {
@@ -97,7 +97,7 @@ fn render_action_row(
         let search_resp = ui.add(
             egui::TextEdit::singleline(&mut app.search_text)
                 .hint_text("Text, key, or 0xCRC32...")
-                .desired_width(175.0),
+                .desired_width(155.0),
         );
         if app.focus_search_requested {
             search_resp.request_focus();
@@ -114,21 +114,41 @@ fn render_action_row(
                 apply_theme(ctx, app.dark_mode);
             }
 
-            let ai_label = if app.ai_config.is_ready() {
-                format!("AI: {}", app.ai_config.provider.display_name())
-            } else {
-                "AI Menu (Setup)".to_string()
-            };
             let ai_color = if app.ai_config.is_ready() { pal.ok } else { pal.ai };
             if ui
-                .button(RichText::new(ai_label).color(ai_color).strong())
-                .on_hover_text("Configure AI SDK provider, fetch online models, & batch translate")
+                .button(RichText::new("AI Menu").color(ai_color).strong())
+                .on_hover_text("Manage saved AI profiles, API keys, online models & batch translate")
                 .clicked()
             {
                 app.ai_modal_open = !app.ai_modal_open;
             }
+
+            render_quick_profile_switcher(app, ui);
         });
     });
+}
+
+fn render_quick_profile_switcher(app: &mut GtasaEditorApp, ui: &mut egui::Ui) {
+    let profiles: Vec<(String, String)> = app
+        .ai_config
+        .profiles
+        .iter()
+        .map(|p| (p.id.clone(), format!("{} ({})", p.name, p.provider.display_name())))
+        .collect();
+    let active_id = app.ai_config.active_profile_id.clone();
+    let active_text = app.ai_config.active_profile().name.clone();
+
+    egui::ComboBox::from_id_salt("toolbar_ai_profile_combo")
+        .selected_text(active_text)
+        .width(145.0)
+        .show_ui(ui, |ui| {
+            for (id, label) in &profiles {
+                if ui.selectable_label(active_id == *id, label).clicked() {
+                    app.ai_config.select_profile(id);
+                    let _ = save_ai_config(&app.ai_config);
+                }
+            }
+        });
 }
 
 fn render_filter_row(app: &mut GtasaEditorApp, ui: &mut egui::Ui) {

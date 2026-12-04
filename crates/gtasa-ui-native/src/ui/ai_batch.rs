@@ -44,17 +44,21 @@ pub fn render_ai_batch_tab(
     }
     if !app.ai_config.is_ready() {
         ui.label(
-            RichText::new("Complete provider, API key, and online model selection in 'SDK & Models' first.")
-                .color(pal.warn),
+            RichText::new(
+                "Select a saved profile, enter API key, and choose an online model in 'SDK & Profiles' first.",
+            )
+            .color(pal.warn),
         );
         return;
     }
 
+    let profile = app.ai_config.active_profile();
     ui.label(
         RichText::new(format!(
-            "Using {}  •  Model: {}",
-            app.ai_config.provider.display_name(),
-            app.ai_config.active_model()
+            "Profile: {} ({})  •  Model: {}",
+            profile.name,
+            profile.provider.display_name(),
+            profile.model
         ))
         .small()
         .color(pal.ok),
@@ -93,7 +97,10 @@ pub fn render_ai_batch_tab(
         let frac = (app.ai_worker.batch_done as f32 / total as f32).clamp(0.0, 1.0);
         ui.add(
             egui::ProgressBar::new(frac)
-                .text(format!("{}/{} entries", app.ai_worker.batch_done, app.ai_worker.batch_total))
+                .text(format!(
+                    "{}/{} entries",
+                    app.ai_worker.batch_done, app.ai_worker.batch_total
+                ))
                 .animate(true),
         );
         ui.add_space(4.0);

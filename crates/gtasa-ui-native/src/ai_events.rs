@@ -8,19 +8,22 @@ impl GtasaEditorApp {
     pub(crate) fn poll_ai_events(&mut self, ctx: &egui::Context) {
         for ev in self.ai_worker.drain_events(ctx) {
             match ev {
-                AiWorkerEvent::ModelsFetched { provider_id, result } => match result {
+                AiWorkerEvent::ModelsFetched { profile_id, result } => match result {
                     Ok(models) => {
                         let count = models.len();
-                        if self.ai_config.provider.id() == provider_id {
-                            if self.ai_config.active_model().is_empty() {
+                        if let Some(p) = self
+                            .ai_config
+                            .profiles
+                            .iter_mut()
+                            .find(|p| p.id == profile_id)
+                        {
+                            if p.model.trim().is_empty() {
                                 if let Some(first) = models.first() {
-                                    self.ai_config.set_active_model(first.clone());
+                                    p.model = first.clone();
                                 }
                             }
-                            self.ai_config.set_cached_models(models);
-                        } else {
-                            self.ai_config.cached_models.insert(provider_id, models);
                         }
+                        self.ai_config.set_cached_models_for(&profile_id, models);
                         let _ = save_ai_config(&self.ai_config);
                         self.set_status(format!("Fetched {count} online model(s)."), false);
                     }

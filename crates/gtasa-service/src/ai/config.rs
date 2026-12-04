@@ -1,4 +1,4 @@
-//! Persistent AI provider configuration, API keys, and localization preferences.
+//! Persistent AI profiles (provider + API key + model) and localization settings.
 
 use super::providers::AiProviderPreset;
 use super::AiError;
@@ -13,14 +13,36 @@ const DEFAULT_STYLE_INSTRUCTIONS: &str = "\
 - Preserve iconic GTA, automotive, and slang terms instead of translating literally (e.g., keep 'Lowrider' as 'Lowrider', NOT 'pengendara rendah'; keep 'Grove Street', 'Ballas', 'Vagos', 'Drive-by', 'Homie', 'Respect', \"Pay 'n' Spray\", 'Ammu-Nation', 'Los Santos', 'San Fierro', 'Las Venturas', 'CJ', 'Big Smoke', 'Sweet', 'Ryder', 'OG Loc').\n\
 - Preserve every GTA SA formatting tag (~z~, ~n~, ~r~, ~g~, ~b~, ~y~, ~w~, ~h~, ~s~, ~1~, ~a~, ~k~~...~, ~u~, ~d~, ~<~, ~>~) exactly intact.";
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AiProfile {
+    pub id: String,
+    pub name: String,
+    pub provider: AiProviderPreset,
+    pub api_key: String,
+    pub model: String,
+    pub custom_endpoint: String,
+}
+
+impl Default for AiProfile {
+    fn default() -> Self {
+        Self {
+            id: "profile-1".to_string(),
+            name: "Default Profile".to_string(),
+            provider: AiProviderPreset::Gemini,
+            api_key: String::new(),
+            model: String::new(),
+            custom_endpoint: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiConfig {
-    pub provider: AiProviderPreset,
-    pub api_keys: HashMap<String, String>,
-    pub models_by_provider: HashMap<String, String>,
+    pub profiles: Vec<AiProfile>,
+    pub active_profile_id: String,
     pub cached_models: HashMap<String, Vec<String>>,
-    pub custom_endpoint: String,
     pub target_language: String,
     pub style_instructions: String,
     pub temperature: f32,
@@ -29,12 +51,12 @@ pub struct AiConfig {
 
 impl Default for AiConfig {
     fn default() -> Self {
+        let initial = AiProfile::default();
+        let active_profile_id = initial.id.clone();
         Self {
-            provider: AiProviderPreset::Gemini,
-            api_keys: HashMap::new(),
-            models_by_provider: HashMap::new(),
+            profiles: vec![initial],
+            active_profile_id,
             cached_models: HashMap::new(),
-            custom_endpoint: String::new(),
             target_language: "Indonesian (Bahasa Indonesia)".to_string(),
             style_instructions: DEFAULT_STYLE_INSTRUCTIONS.to_string(),
             temperature: 0.3,
@@ -44,49 +66,95 @@ impl Default for AiConfig {
 }
 
 impl AiConfig {
-    pub fn active_api_key(&self) -> &str {
-        self.api_keys
-            .get(self.provider.id())
-            .map(String::as_str)
-            .unwrap_or("")
+    pub fn ensure_valid(&mut self) {
+        if self.profiles.is_empty() {
+            let p = AiProfile::default();
+            self.active_profile_id = p.id.clone();
+            self.profiles.push(p);
+        }
+        if !self.profiles.iter().any(|p| p.id == self.active_profile_id) {
+            self.active_profile_id = self.profiles[0].id.clone();
+        }
     }
 
-    pub fn active_api_key_mut(&mut self) -> &mut String {
-        self.api_keys
-            .entry(self.provider.id().to_string())
-            .or_default()
+    pub fn active_profile(&self) -> &AiProfile {
+        self.profiles
+            .iter()
+            .find(|p| p.id == self.active_profile_id)
+            .unwrap_or(&self.profiles[0])
+    }
+
+    pub fn active_profile_mut(&mut self) -> &mut AiProfile {
+        self.ensure_valid();
+        let idx = self
+            .profiles
+            .iter()
+            .position(|p| p.id == self.active_profile_id)
+            .unwrap_or(0);
+        &mut self.profiles[idx]
+    }
+
+    pub fn select_profile(&mut self, id: &str) {
+        if self.profiles.iter().any(|p| p.id == id) {
+            self.active_profile_id = id.to_string();
+        }
+    }
+
+    pub fn add_profile(&mut self, provider: AiProviderPreset) -> String {
+        let mut n = self.profiles.len() + 1;
+        let mut id = format!("profile-{n}");
+        while self.profiles.iter().any(|p| p.id == id) {
+            n += 1;
+            id = format!("profile-{n}");
+        }
+        let profile = AiProfile {
+            id: id.clone(),
+            name: format!("{} #{n}", provider.display_name()),
+            provider,
+            api_key: String::new(),
+            model: String::new(),
+            custom_endpoint: String::new(),
+        };
+        self.profiles.push(profile);
+        self.active_profile_id = id.clone();
+        id
+    }
+
+    pub fn delete_active_profile(&mut self) -> bool {
+        if self.profiles.len() <= 1 {
+            return false;
+        }
+        let remove_id = self.active_profile_id.clone();
+        self.profiles.retain(|p| p.id != remove_id);
+        self.cached_models.remove(&remove_id);
+        self.ensure_valid();
+        true
+    }
+
+    pub fn active_provider(&self) -> AiProviderPreset {
+        self.active_profile().provider
     }
 
     pub fn active_model(&self) -> &str {
-        self.models_by_provider
-            .get(self.provider.id())
-            .map(String::as_str)
-            .unwrap_or("")
-    }
-
-    pub fn set_active_model(&mut self, model: String) {
-        self.models_by_provider
-            .insert(self.provider.id().to_string(), model);
+        self.active_profile().model.as_str()
     }
 
     pub fn active_cached_models(&self) -> &[String] {
-        self.cached_models
-            .get(self.provider.id())
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
+        let id = &self.active_profile().id;
+        self.cached_models.get(id).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    pub fn set_cached_models(&mut self, models: Vec<String>) {
-        self.cached_models
-            .insert(self.provider.id().to_string(), models);
+    pub fn set_cached_models_for(&mut self, profile_id: &str, models: Vec<String>) {
+        self.cached_models.insert(profile_id.to_string(), models);
     }
 
     pub fn is_ready(&self) -> bool {
-        let has_model = !self.active_model().trim().is_empty();
-        let has_key = !self.provider.requires_api_key() || !self.active_api_key().trim().is_empty();
-        let has_custom_ep =
-            self.provider != AiProviderPreset::CustomOpenAi || !self.custom_endpoint.trim().is_empty();
-        has_model && has_key && has_custom_ep
+        let p = self.active_profile();
+        let has_model = !p.model.trim().is_empty();
+        let has_key = !p.provider.requires_api_key() || !p.api_key.trim().is_empty();
+        let has_ep =
+            p.provider != AiProviderPreset::CustomOpenAi || !p.custom_endpoint.trim().is_empty();
+        has_model && has_key && has_ep
     }
 
     pub fn reset_style_defaults(&mut self) {
@@ -111,7 +179,8 @@ pub fn ai_config_path() -> PathBuf {
 pub fn load_ai_config() -> AiConfig {
     let path = ai_config_path();
     if let Ok(raw) = fs::read_to_string(path) {
-        if let Ok(cfg) = serde_json::from_str::<AiConfig>(&raw) {
+        if let Ok(mut cfg) = serde_json::from_str::<AiConfig>(&raw) {
+            cfg.ensure_valid();
             return cfg;
         }
     }

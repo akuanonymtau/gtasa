@@ -1,6 +1,6 @@
 //! Pure-SDK client wrapper over `genai::Client` for live model discovery and chat translation.
 
-use super::config::AiConfig;
+use super::config::{AiConfig, AiProfile};
 use super::prompt::{
     build_system_prompt, build_user_prompt, parse_and_validate_translations, AiTranslationInput,
     AiTranslationOutput,
@@ -19,14 +19,15 @@ fn run_async<F: std::future::Future>(fut: F) -> Result<F::Output, AiError> {
     Ok(rt.block_on(fut))
 }
 
-fn validate_key(cfg: &AiConfig) -> Result<String, AiError> {
-    let key = cfg.active_api_key().trim().to_string();
-    if cfg.provider.requires_api_key() && key.is_empty() {
+fn validate_profile(profile: &AiProfile) -> Result<String, AiError> {
+    let key = profile.api_key.trim().to_string();
+    if profile.provider.requires_api_key() && key.is_empty() {
         return Err(AiError::MissingApiKey(
-            cfg.provider.display_name().to_string(),
+            profile.provider.display_name().to_string(),
         ));
     }
-    if cfg.provider == AiProviderPreset::CustomOpenAi && cfg.custom_endpoint.trim().is_empty() {
+    if profile.provider == AiProviderPreset::CustomOpenAi && profile.custom_endpoint.trim().is_empty()
+    {
         return Err(AiError::InvalidConfig(
             "Custom endpoint URL is required for Custom OpenAI-Compatible provider".to_string(),
         ));
@@ -34,26 +35,27 @@ fn validate_key(cfg: &AiConfig) -> Result<String, AiError> {
     Ok(key)
 }
 
-fn build_provider_config(cfg: &AiConfig, key: &str) -> ProviderConfig {
+fn build_provider_config(profile: &AiProfile, key: &str) -> ProviderConfig {
     let mut pcfg = ProviderConfig::default();
     if !key.is_empty() {
         pcfg = pcfg.with_auth(AuthData::from_single(key.to_string()));
     }
-    if cfg.provider.supports_custom_endpoint() && !cfg.custom_endpoint.trim().is_empty() {
-        let ep = cfg.custom_endpoint.trim().trim_end_matches('/').to_string() + "/";
+    if profile.provider.supports_custom_endpoint() && !profile.custom_endpoint.trim().is_empty() {
+        let ep = profile.custom_endpoint.trim().trim_end_matches('/').to_string() + "/";
         pcfg = pcfg.with_endpoint(Endpoint::from_owned(ep));
     }
     pcfg
 }
 
-fn build_client(cfg: &AiConfig, key: String) -> Client {
-    let adapter = cfg.provider.adapter_kind();
-    let custom_ep = if cfg.provider.supports_custom_endpoint() && !cfg.custom_endpoint.trim().is_empty()
-    {
-        Some(cfg.custom_endpoint.trim().trim_end_matches('/').to_string() + "/")
-    } else {
-        None
-    };
+fn build_client(profile: &AiProfile, key: String) -> Client {
+    let adapter = profile.provider.adapter_kind();
+    let custom_ep =
+        if profile.provider.supports_custom_endpoint() && !profile.custom_endpoint.trim().is_empty()
+        {
+            Some(profile.custom_endpoint.trim().trim_end_matches('/').to_string() + "/")
+        } else {
+            None
+        };
 
     if let Some(ep_url) = custom_ep {
         let resolver = ServiceTargetResolver::from_resolver_fn(
@@ -88,11 +90,12 @@ fn build_client(cfg: &AiConfig, key: String) -> Client {
     }
 }
 
-/// Query available models live from the configured AI provider via `genai`.
+/// Query available models live from the active AI profile's provider via `genai`.
 pub fn fetch_available_models(cfg: &AiConfig) -> Result<Vec<String>, AiError> {
-    let key = validate_key(cfg)?;
-    let adapter = cfg.provider.adapter_kind();
-    let pcfg = build_provider_config(cfg, &key);
+    let profile = cfg.active_profile();
+    let key = validate_profile(profile)?;
+    let adapter = profile.provider.adapter_kind();
+    let pcfg = build_provider_config(profile, &key);
     let client = Client::default();
 
     let mut models = run_async(client.all_model_names(adapter, pcfg))?
@@ -103,7 +106,7 @@ pub fn fetch_available_models(cfg: &AiConfig) -> Result<Vec<String>, AiError> {
     Ok(models)
 }
 
-/// Translate or naturalize a batch of GXT entries using the selected online model via `genai`.
+/// Translate or naturalize a batch of GXT entries using the active AI profile via `genai`.
 pub fn translate_batch(
     cfg: &AiConfig,
     items: &[AiTranslationInput],
@@ -111,16 +114,17 @@ pub fn translate_batch(
     if items.is_empty() {
         return Ok(Vec::new());
     }
-    let key = validate_key(cfg)?;
-    let model_name = cfg.active_model().trim();
+    let profile = cfg.active_profile();
+    let key = validate_profile(profile)?;
+    let model_name = profile.model.trim();
     if model_name.is_empty() {
         return Err(AiError::InvalidConfig(
             "No model selected — fetch online models first".to_string(),
         ));
     }
 
-    let adapter = cfg.provider.adapter_kind();
-    let client = build_client(cfg, key);
+    let adapter = profile.provider.adapter_kind();
+    let client = build_client(profile, key);
     let model = ModelIden::new(adapter, model_name.to_string());
 
     let system_prompt = build_system_prompt(cfg);

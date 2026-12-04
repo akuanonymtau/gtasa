@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 pub enum AiWorkerEvent {
     ModelsFetched {
-        provider_id: String,
+        profile_id: String,
         result: Result<Vec<String>, String>,
     },
     SingleTranslated {
@@ -64,12 +64,12 @@ impl AiWorker {
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         self.fetching_models = true;
-        let provider_id = cfg.provider.id().to_string();
+        let profile_id = cfg.active_profile().id.clone();
 
         std::thread::spawn(move || {
             let res = fetch_available_models(&cfg).map_err(|e| e.to_string());
             let _ = tx.send(AiWorkerEvent::ModelsFetched {
-                provider_id,
+                profile_id,
                 result: res,
             });
             ctx.request_repaint();
