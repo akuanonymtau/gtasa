@@ -1,0 +1,334 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag override (defaults to v<Cargo.toml version>)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish GitHub Release (keep false for dry-run build test)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Prepare Metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      numeric_version: ${{ steps.meta.outputs.numeric_version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Resolve version and validate Cargo.toml
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_VERSION="$(
+            python3 -c '
+          import re, pathlib
+          text = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+          m = re.search(r"^version\s*=\s*\"([^\"]+)\"", text, re.M)
+          if not m:
+              raise SystemExit("Unable to find workspace version in Cargo.toml")
+          print(m.group(1))
+          '
+          )"
+
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            INPUT_TAG="${{ inputs.tag }}"
+            TAG="${INPUT_TAG:-v${CARGO_VERSION}}"
+          fi
+
+          VERSION="${TAG#v}"
+          NUMERIC_BASE="$(printf '%s' "$VERSION" | sed -E 's/-.*$//')"
+          NUMERIC_VERSION="${NUMERIC_BASE}.0"
+
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          if [[ "${{ github.event_name }}" == "push" && "$VERSION" != "$CARGO_VERSION" ]]; then
+            echo "::error::Git tag ($TAG -> $VERSION) does not match Cargo.toml workspace version ($CARGO_VERSION)." >&2
+            exit 1
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "numeric_version=$NUMERIC_VERSION"
+            echo "is_prerelease=$IS_PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved tag=$TAG version=$VERSION numeric_version=$NUMERIC_VERSION prerelease=$IS_PRERELEASE"
+
+  build:
+    name: Build (${{ matrix.id }})
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: windows-x64
+            runner: windows-latest
+            platform: windows
+            arch: x64
+            target: x86_64-pc-windows-msvc
+            run_tests: true
+          - id: windows-arm64
+            runner: windows-11-arm
+            platform: windows
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+            run_tests: true
+          - id: linux-x64
+            runner: ubuntu-24.04
+            platform: linux
+            arch: x64
+            target: x86_64-unknown-linux-gnu
+            run_tests: true
+          - id: linux-arm64
+            runner: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
+            target: aarch64-unknown-linux-gnu
+            run_tests: true
+          - id: macos-arm64
+            runner: macos-latest
+            platform: macos
+            arch: arm64
+            target: aarch64-apple-darwin
+            run_tests: true
+          - id: macos-x64
+            runner: macos-latest
+            platform: macos
+            arch: x64
+            target: x86_64-apple-darwin
+            run_tests: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo dependencies and target artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.id }}-${{ matrix.target }}
+
+      - name: Run workspace tests
+        if: matrix.run_tests
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
+
+      - name: Build release binaries
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} -p gtasa-ui-native -p gtasa-cli -p gtasa-mcp
+
+      - name: Package Windows release (Portable ZIP + NSIS Setup)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          NUMERIC_VERSION: ${{ needs.prepare.outputs.numeric_version }}
+          ARCH: ${{ matrix.arch }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $nsisDir = "C:\Program Files (x86)\NSIS"
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (Test-Path "$nsisDir\makensis.exe") {
+              $env:Path = "$nsisDir;$env:Path"
+            } else {
+              choco install nsis -y --no-progress
+              $env:Path = "$nsisDir;$env:Path"
+            }
+          }
+
+          # Regenerate .ico / .bmp assets if Pillow installs cleanly; otherwise use committed assets.
+          try {
+            python -m pip install --quiet pillow
+            python packaging/windows/generate_assets.py
+          } catch {
+            Write-Warning "Skipping asset regeneration; using committed Windows icon/bitmaps."
+          }
+
+          $binDir = "target/$env:TARGET/release"
+          $distDir = "dist"
+          $winDir = "$distDir/windows-$env:ARCH"
+          $stageRoot = "$distDir/_stage_portable"
+          $portableFolder = "gtasa-windows-$env:ARCH"
+          $stageDir = "$stageRoot/$portableFolder"
+          $portableZip = "$distDir/gtasa-portable-windows-$env:ARCH.zip"
+          $setupExe = "$distDir/gtasa-setup-windows-$env:ARCH.exe"
+
+          New-Item -ItemType Directory -Force -Path $winDir, $stageDir | Out-Null
+
+          Copy-Item "$binDir/gtasa-editor.exe" "$winDir/"
+          Copy-Item "$binDir/gtasa-cli.exe" "$winDir/"
+          Copy-Item "$binDir/gtasa-mcp.exe" "$winDir/"
+          Copy-Item "packaging/windows/README-WINDOWS.txt" "$winDir/"
+
+          Copy-Item "$winDir/*" "$stageDir/"
+          Copy-Item "LICENSE.txt" "$stageDir/"
+
+          if (Test-Path $portableZip) { Remove-Item $portableZip -Force }
+          Compress-Archive -Path $stageDir -DestinationPath $portableZip -CompressionLevel Optimal
+          Remove-Item $stageRoot -Recurse -Force
+
+          & makensis `
+            "/DAPP_VERSION=$env:APP_VERSION" `
+            "/DPRODUCT_NUMERIC_VERSION=$env:NUMERIC_VERSION" `
+            "/DTARGET_ARCH=$env:ARCH" `
+            "/DDIST_BIN_DIR=../../$winDir" `
+            "/DOUT_FILE=../../$setupExe" `
+            "packaging/windows/installer.nsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Linux release (Portable tar.gz)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          chmod +x packaging/linux/package-linux.sh
+          ./packaging/linux/package-linux.sh "${{ matrix.arch }}" "${{ matrix.target }}"
+
+      - name: Package macOS release (App bundle + Portable tar.gz)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          chmod +x packaging/macos/package-macos.sh
+          ./packaging/macos/package-macos.sh "${{ matrix.arch }}" "${{ matrix.target }}" "${{ needs.prepare.outputs.version }}"
+
+      - name: Upload built platform artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.id }}
+          path: |
+            dist/gtasa-setup-*
+            dist/gtasa-portable-*
+          if-no-files-found: error
+          retention-days: 5
+
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    if: github.event_name == 'push' || inputs.publish_release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          LC_ALL=C sha256sum gtasa-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Generate AI Release Notes (Doksmith)
+        id: notes
+        uses: doksmith/release-notes@v1
+        with:
+          version: ${{ needs.prepare.outputs.tag }}
+          provider: gemini
+          output-file: release-notes.md
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+
+      - name: Append direct tag download links to release notes
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REPO: ${{ github.repository }}
+          NOTES_FILE: ${{ steps.notes.outputs.notes_path }}
+        run: |
+          set -euo pipefail
+          BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+          cat >> "${NOTES_FILE}" <<EOF
+
+          ---
+
+          ## Direct Downloads (Version-less Asset Names)
+
+          | Platform | Architecture | Installer / Bundle |
+          |---|---|---|
+          | Windows | x64 | [\`gtasa-setup-windows-x64.exe\`](${BASE_URL}/gtasa-setup-windows-x64.exe) / [\`gtasa-portable-windows-x64.zip\`](${BASE_URL}/gtasa-portable-windows-x64.zip) |
+          | Windows | ARM64 | [\`gtasa-setup-windows-arm64.exe\`](${BASE_URL}/gtasa-setup-windows-arm64.exe) / [\`gtasa-portable-windows-arm64.zip\`](${BASE_URL}/gtasa-portable-windows-arm64.zip) |
+          | Linux | x64 | [\`gtasa-portable-linux-x64.tar.gz\`](${BASE_URL}/gtasa-portable-linux-x64.tar.gz) |
+          | Linux | ARM64 | [\`gtasa-portable-linux-arm64.tar.gz\`](${BASE_URL}/gtasa-portable-linux-arm64.tar.gz) |
+          | macOS | Apple Silicon (ARM64) | [\`gtasa-portable-macos-arm64.tar.gz\`](${BASE_URL}/gtasa-portable-macos-arm64.tar.gz) |
+          | macOS | Intel (x64) | [\`gtasa-portable-macos-x64.tar.gz\`](${BASE_URL}/gtasa-portable-macos-x64.tar.gz) |
+          | Checksums | All | [\`SHA256SUMS.txt\`](${BASE_URL}/SHA256SUMS.txt) |
+          EOF
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          NOTES_FILE: ${{ steps.notes.outputs.notes_path }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          PRERELEASE_FLAG=""
+          if [[ "${IS_PRERELEASE}" == "true" ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" \
+              --title "${TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              ${PRERELEASE_FLAG}
+            gh release upload "${TAG}" release-assets/* --clobber
+          else
+            VERIFY_FLAG=""
+            if [[ "${EVENT_NAME}" == "push" ]]; then
+              VERIFY_FLAG="--verify-tag"
+            fi
+            gh release create "${TAG}" release-assets/* \
+              --title "${TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              ${VERIFY_FLAG} \
+              ${PRERELEASE_FLAG}
+          fi

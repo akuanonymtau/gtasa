@@ -16,3 +16,6 @@ egui.workspace = true
 egui_extras.workspace = true
 rfd.workspace = true
 notify.workspace = true
+
+[build-dependencies]
+winresource.workspace = true

@@ -1,5 +1,5 @@
-; NSIS Modern UI 2 Installer & Uninstaller for gtasa (Windows x64)
-; Built directly on Linux via makensis (Unicode).
+; NSIS Modern UI 2 Installer & Uninstaller for gtasa (Windows x64 / ARM64)
+; Built directly via makensis (Unicode) on Linux or Windows.
 
 Unicode true
 
@@ -7,14 +7,20 @@ Unicode true
 !include "x64.nsh"
 !include "LogicLib.nsh"
 
+!ifndef TARGET_ARCH
+  !define TARGET_ARCH "x64"
+!endif
 !ifndef APP_VERSION
   !define APP_VERSION "0.1.0"
 !endif
+!ifndef PRODUCT_NUMERIC_VERSION
+  !define PRODUCT_NUMERIC_VERSION "${APP_VERSION}.0"
+!endif
 !ifndef DIST_BIN_DIR
-  !define DIST_BIN_DIR "../../dist/windows-x64"
+  !define DIST_BIN_DIR "../../dist/windows-${TARGET_ARCH}"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "../../dist/gtasa-setup-${APP_VERSION}-windows-x64.exe"
+  !define OUT_FILE "../../dist/gtasa-setup-windows-${TARGET_ARCH}.exe"
 !endif
 
 !define APP_NAME "gtasa"
@@ -33,11 +39,11 @@ ShowInstDetails show
 ShowUninstDetails show
 SetCompressor /SOLID lzma
 
-VIProductVersion "${APP_VERSION}.0"
+VIProductVersion "${PRODUCT_NUMERIC_VERSION}"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "CompanyName" "${APP_PUBLISHER}"
-VIAddVersionKey "FileDescription" "${APP_DISPLAY_NAME} Setup"
-VIAddVersionKey "FileVersion" "${APP_VERSION}.0"
+VIAddVersionKey "FileDescription" "${APP_DISPLAY_NAME} Setup (${TARGET_ARCH})"
+VIAddVersionKey "FileVersion" "${PRODUCT_NUMERIC_VERSION}"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey "LegalCopyright" "MIT License - ${APP_PUBLISHER}"
 
@@ -72,10 +78,17 @@ VIAddVersionKey "LegalCopyright" "MIT License - ${APP_PUBLISHER}"
 !insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
-  ${IfNot} ${RunningX64}
-    MessageBox MB_OK|MB_ICONSTOP "This application requires 64-bit (x64) Windows."
-    Abort
-  ${EndIf}
+  !if "${TARGET_ARCH}" == "arm64"
+    ${IfNot} ${IsNativeARM64}
+      MessageBox MB_OK|MB_ICONSTOP "This installer is built for 64-bit ARM64 Windows."
+      Abort
+    ${EndIf}
+  !else
+    ${IfNot} ${IsNativeAMD64}
+      MessageBox MB_OK|MB_ICONSTOP "This installer is built for 64-bit (x64) Windows."
+      Abort
+    ${EndIf}
+  !endif
 FunctionEnd
 
 Section "GTA SA Subtitle Editor (Required)" SecEditor

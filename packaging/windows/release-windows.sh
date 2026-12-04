@@ -3,15 +3,25 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PACK_DIR="$ROOT_DIR/packaging/windows"
-VERSION="0.1.0"
 TARGET="x86_64-pc-windows-gnu"
+ARCH="x64"
+
+VERSION="$(
+    python3 -c '
+import re, pathlib
+text = pathlib.Path("'"$ROOT_DIR/Cargo.toml"'").read_text(encoding="utf-8")
+m = re.search(r"^version\s*=\s*\"([^\"]+)\"", text, re.M)
+print(m.group(1) if m else "0.1.0")
+'
+)"
+NUMERIC_VERSION="$(printf '%s' "$VERSION" | sed -E 's/-.*$//').0"
 
 DIST_DIR="$ROOT_DIR/dist"
-WIN_DIR="$DIST_DIR/windows-x64"
+WIN_DIR="$DIST_DIR/windows-$ARCH"
 PORTABLE_STAGE="$DIST_DIR/_stage_portable"
-PORTABLE_FOLDER="gtasa-${VERSION}-windows-x64"
-PORTABLE_ZIP="$DIST_DIR/gtasa-portable-${VERSION}-windows-x64.zip"
-SETUP_EXE="$DIST_DIR/gtasa-setup-${VERSION}-windows-x64.exe"
+PORTABLE_FOLDER="gtasa-windows-$ARCH"
+PORTABLE_ZIP="$DIST_DIR/gtasa-portable-windows-$ARCH.zip"
+SETUP_EXE="$DIST_DIR/gtasa-setup-windows-$ARCH.exe"
 
 echo "[1/6] Running Linux workspace tests..."
 cd "$ROOT_DIR"
@@ -20,7 +30,7 @@ cargo test --workspace
 echo "[2/6] Generating Windows icon & installer bitmaps..."
 python3 "$PACK_DIR/generate_assets.py"
 
-echo "[3/6] Cross-compiling Windows x64 release executables ($TARGET)..."
+echo "[3/6] Cross-compiling Windows $ARCH release executables ($TARGET)..."
 cargo build --release --target "$TARGET" -p gtasa-ui-native -p gtasa-cli -p gtasa-mcp
 
 TARGET_BIN="$ROOT_DIR/target/$TARGET/release"
@@ -59,6 +69,8 @@ rm -rf "$PORTABLE_STAGE"
 echo "[6/6] Compiling NSIS Setup Installer & Uninstaller..."
 makensis \
     -DAPP_VERSION="$VERSION" \
+    -DPRODUCT_NUMERIC_VERSION="$NUMERIC_VERSION" \
+    -DTARGET_ARCH="$ARCH" \
     -DDIST_BIN_DIR="$WIN_DIR" \
     -DOUT_FILE="$SETUP_EXE" \
     "$PACK_DIR/installer.nsi"
