@@ -1,0 +1,92 @@
+# ==============================================================================
+# Rust / Cargo
+# ==============================================================================
+/target/
+**/target/
+**/*.rs.bk
+*.pdb
+*.d
+# Keep Cargo.lock tracked for reproducible binary builds (gtasa-editor/cli/mcp)
+
+# ==============================================================================
+# Release & Distribution Artifacts
+# ==============================================================================
+/dist/
+/_stage*/
+*.zip
+*.tar.gz
+*.tgz
+*.7z
+*.msi
+*.msix
+*.appx
+*.sha256
+*.sha512
+*.sig
+*.asc
+
+# ==============================================================================
+# Windows / MinGW / NSIS Intermediate Build Files
+# ==============================================================================
+*.exe
+*.dll
+*.lib
+*.exp
+*.res
+*.o
+*.obj
+*.def
+*.rc.tmp
+
+# ==============================================================================
+# GTA San Andreas GXT Runtime, Backup & Audit Files
+# ==============================================================================
+# Prevent accidentally committing copyrighted game text files or working backups
+*.gxt
+*.gxt.bak
+*.gxt.tmp
+*.gxt.changes.json
+*.bak
+*.tmp
+*.orig
+*.rej
+
+# ==============================================================================
+# Python (Asset Generation Helper Scripts)
+# ==============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# ==============================================================================
+# IDEs, Editors & OS Junk
+# ==============================================================================
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.iml
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ==============================================================================
+# Logs, Local Overrides & Secrets
+# ==============================================================================
+*.log
+*.stackdump
+.env
+.env.*
+!.env.example

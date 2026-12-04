@@ -1,0 +1,13 @@
+[package]
+name = "gtasa-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gtasa-core = { path = "../gtasa-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+time.workspace = true

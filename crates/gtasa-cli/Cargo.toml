@@ -1,0 +1,17 @@
+[package]
+name = "gtasa-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "gtasa-cli"
+path = "src/main.rs"
+
+[dependencies]
+gtasa-core = { path = "../gtasa-core" }
+gtasa-service = { path = "../gtasa-service" }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

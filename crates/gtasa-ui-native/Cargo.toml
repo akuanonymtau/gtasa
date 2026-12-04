@@ -1,0 +1,18 @@
+[package]
+name = "gtasa-ui-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "gtasa-editor"
+path = "src/main.rs"
+
+[dependencies]
+gtasa-core = { path = "../gtasa-core" }
+gtasa-service = { path = "../gtasa-service" }
+eframe.workspace = true
+egui.workspace = true
+egui_extras.workspace = true
+rfd.workspace = true
+notify.workspace = true
