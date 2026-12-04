@@ -181,7 +181,7 @@ jobs:
           # Regenerate .ico / .bmp assets if Pillow installs cleanly; otherwise use committed assets.
           try {
             python -m pip install --quiet pillow
-            python packaging/windows/generate_assets.py
+            python packaging/shared/generate_assets.py
           } catch {
             Write-Warning "Skipping asset regeneration; using committed Windows icon/bitmaps."
           }
@@ -200,7 +200,7 @@ jobs:
           Copy-Item "$binDir/gtasa-editor.exe" "$winDir/"
           Copy-Item "$binDir/gtasa-cli.exe" "$winDir/"
           Copy-Item "$binDir/gtasa-mcp.exe" "$winDir/"
-          Copy-Item "packaging/windows/README-WINDOWS.txt" "$winDir/"
+          Copy-Item "packaging/assets/windows/README-WINDOWS.txt" "$winDir/"
 
           if ($env:WINDOWS_PFX_BASE64 -and $env:WINDOWS_PFX_PASSWORD) {
             $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
@@ -223,9 +223,10 @@ jobs:
             "/DAPP_VERSION=$env:APP_VERSION" `
             "/DPRODUCT_NUMERIC_VERSION=$env:NUMERIC_VERSION" `
             "/DTARGET_ARCH=$env:ARCH" `
-            "/DDIST_BIN_DIR=../../$winDir" `
-            "/DOUT_FILE=../../$setupExe" `
-            "packaging/windows/installer.nsi"
+            "/DDIST_BIN_DIR=../../../$winDir" `
+            "/DOUT_FILE=../../../$setupExe" `
+            "/DLICENSE_FILE=../../../LICENSE.txt" `
+            "packaging/assets/windows/installer.nsi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           if ($env:WINDOWS_PFX_BASE64 -and $env:WINDOWS_PFX_PASSWORD) {
@@ -238,19 +239,19 @@ jobs:
             }
           }
 
-      - name: Package Linux release (Portable tar.gz)
+      - name: Package Linux release (Build Package + Portable + Setup + Single)
         if: matrix.platform == 'linux'
         shell: bash
         run: |
-          chmod +x packaging/linux/package-linux.sh
-          ./packaging/linux/package-linux.sh "${{ matrix.arch }}" "${{ matrix.target }}"
+          chmod +x packaging/linux/release-linux.sh
+          ./packaging/linux/release-linux.sh --skip-tests --skip-build "${{ matrix.arch }}" "${{ matrix.target }}"
 
-      - name: Package macOS release (App bundle + Portable tar.gz)
+      - name: Package macOS release (App bundle + Portable + Setup + Single)
         if: matrix.platform == 'macos'
         shell: bash
         run: |
-          chmod +x packaging/macos/package-macos.sh
-          ./packaging/macos/package-macos.sh "${{ matrix.arch }}" "${{ matrix.target }}" "${{ needs.prepare.outputs.version }}"
+          chmod +x packaging/macos/release-macos.sh
+          ./packaging/macos/release-macos.sh --skip-tests --skip-build --version "${{ needs.prepare.outputs.version }}" "${{ matrix.arch }}" "${{ matrix.target }}"
 
       - name: Upload built platform artifacts
         uses: actions/upload-artifact@v7
@@ -259,6 +260,8 @@ jobs:
           path: |
             dist/gtasa-setup-*
             dist/gtasa-portable-*
+            dist/gtasa-single-*
+            !dist/*.sha256
           if-no-files-found: error
           retention-days: 5
 
@@ -322,10 +325,10 @@ jobs:
           |---|---|---|
           | Windows | x64 | [\`gtasa-setup-windows-x64.exe\`](${BASE_URL}/gtasa-setup-windows-x64.exe) / [\`gtasa-portable-windows-x64.zip\`](${BASE_URL}/gtasa-portable-windows-x64.zip) |
           | Windows | ARM64 | [\`gtasa-setup-windows-arm64.exe\`](${BASE_URL}/gtasa-setup-windows-arm64.exe) / [\`gtasa-portable-windows-arm64.zip\`](${BASE_URL}/gtasa-portable-windows-arm64.zip) |
-          | Linux | x64 | [\`gtasa-portable-linux-x64.tar.gz\`](${BASE_URL}/gtasa-portable-linux-x64.tar.gz) |
-          | Linux | ARM64 | [\`gtasa-portable-linux-arm64.tar.gz\`](${BASE_URL}/gtasa-portable-linux-arm64.tar.gz) |
-          | macOS | Apple Silicon (ARM64) | [\`gtasa-portable-macos-arm64.tar.gz\`](${BASE_URL}/gtasa-portable-macos-arm64.tar.gz) |
-          | macOS | Intel (x64) | [\`gtasa-portable-macos-x64.tar.gz\`](${BASE_URL}/gtasa-portable-macos-x64.tar.gz) |
+          | Linux | x64 | [\`gtasa-setup-linux-x64.deb\`](${BASE_URL}/gtasa-setup-linux-x64.deb) / [\`gtasa-portable-linux-x64.tar.gz\`](${BASE_URL}/gtasa-portable-linux-x64.tar.gz) / [\`gtasa-single-linux-x64\`](${BASE_URL}/gtasa-single-linux-x64) |
+          | Linux | ARM64 | [\`gtasa-setup-linux-arm64.deb\`](${BASE_URL}/gtasa-setup-linux-arm64.deb) / [\`gtasa-portable-linux-arm64.tar.gz\`](${BASE_URL}/gtasa-portable-linux-arm64.tar.gz) / [\`gtasa-single-linux-arm64\`](${BASE_URL}/gtasa-single-linux-arm64) |
+          | macOS | Apple Silicon (ARM64) | [\`gtasa-setup-macos-arm64.pkg\`](${BASE_URL}/gtasa-setup-macos-arm64.pkg) / [\`gtasa-portable-macos-arm64.tar.gz\`](${BASE_URL}/gtasa-portable-macos-arm64.tar.gz) / [\`gtasa-single-macos-arm64.dmg\`](${BASE_URL}/gtasa-single-macos-arm64.dmg) |
+          | macOS | Intel (x64) | [\`gtasa-setup-macos-x64.pkg\`](${BASE_URL}/gtasa-setup-macos-x64.pkg) / [\`gtasa-portable-macos-x64.tar.gz\`](${BASE_URL}/gtasa-portable-macos-x64.tar.gz) / [\`gtasa-single-macos-x64.dmg\`](${BASE_URL}/gtasa-single-macos-x64.dmg) |
           | Checksums | All | [\`SHA256SUMS.txt\`](${BASE_URL}/SHA256SUMS.txt) |
           EOF
 

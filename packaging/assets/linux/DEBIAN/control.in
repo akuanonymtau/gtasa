@@ -1,0 +1,11 @@
+Package: gtasa
+Version: {{VERSION}}
+Section: utils
+Priority: optional
+Architecture: {{DEB_ARCH}}
+Maintainer: akuanonymtau <https://github.com/akuanonymtau/gtasa>
+Homepage: https://github.com/akuanonymtau/gtasa
+Description: GTA San Andreas Subtitle (.gxt) Editor, CLI, and MCP Server
+ Lightweight, modular desktop editor (gtasa-editor), headless CLI & JSON-RPC
+ bridge (gtasa-cli), and Model Context Protocol server (gtasa-mcp) for
+ GTA San Andreas .gxt (version 4) files.

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=GTA SA Subtitle Editor
+GenericName=Subtitle Editor
+Comment=GTA San Andreas .gxt Subtitle Editor
+Exec=gtasa-editor %f
+Icon=gtasa
+Terminal=false
+Categories=Utility;Development;
+MimeType=application/x-gtasa-gxt;
+StartupNotify=true

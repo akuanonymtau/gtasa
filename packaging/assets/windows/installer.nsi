@@ -17,10 +17,13 @@ Unicode true
   !define PRODUCT_NUMERIC_VERSION "${APP_VERSION}.0"
 !endif
 !ifndef DIST_BIN_DIR
-  !define DIST_BIN_DIR "../../dist/windows-${TARGET_ARCH}"
+  !define DIST_BIN_DIR "../../../dist/windows-${TARGET_ARCH}"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "../../dist/gtasa-setup-windows-${TARGET_ARCH}.exe"
+  !define OUT_FILE "../../../dist/gtasa-setup-windows-${TARGET_ARCH}.exe"
+!endif
+!ifndef LICENSE_FILE
+  !define LICENSE_FILE "../../../LICENSE.txt"
 !endif
 
 !define APP_NAME "gtasa"
@@ -64,7 +67,7 @@ VIAddVersionKey "LegalCopyright" "MIT License - ${APP_PUBLISHER}"
 
 ; Installer Pages
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "../../LICENSE.txt"
+!insertmacro MUI_PAGE_LICENSE "${LICENSE_FILE}"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -97,7 +100,7 @@ Section "GTA SA Subtitle Editor (Required)" SecEditor
 
   File "${DIST_BIN_DIR}\gtasa-editor.exe"
   File "${DIST_BIN_DIR}\README-WINDOWS.txt"
-  File "../../LICENSE.txt"
+  File "${LICENSE_FILE}"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
 

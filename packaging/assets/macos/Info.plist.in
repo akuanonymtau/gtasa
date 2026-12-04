@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>gtasa</string>
+    <key>CFBundleDisplayName</key>
+    <string>GTA SA Subtitle Editor</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.akuanonymtau.gtasa</string>
+    <key>CFBundleVersion</key>
+    <string>{{VERSION}}</string>
+    <key>CFBundleShortVersionString</key>
+    <string>{{VERSION}}</string>
+    <key>CFBundleExecutable</key>
+    <string>gtasa-editor</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+{{ICON_PLIST_ENTRY}}</dict>
+</plist>

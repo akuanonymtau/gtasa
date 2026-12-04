@@ -61,12 +61,16 @@ All packaging scripts emit **version-less** output filenames inside `dist/` so d
 
 ```bash
 # Replace target triple with aarch64-unknown-linux-gnu and arch with arm64 for ARM64
-cargo build --release --locked --target x86_64-unknown-linux-gnu -p gtasa-ui-native -p gtasa-cli -p gtasa-mcp
-./packaging/linux/package-linux.sh x64 x86_64-unknown-linux-gnu
+./packaging/linux/release-linux.sh x64 x86_64-unknown-linux-gnu
 ```
 
-- **Output**: `dist/gtasa-portable-linux-x64.tar.gz` (or `arm64`)
-- **Contents**: `gtasa-editor`, `gtasa-cli`, `gtasa-mcp`, `gtasa.png`, `gtasa.desktop`, `install.sh` (`~/.local/bin` & desktop entry installer, supports `--uninstall`), `LICENSE.txt`, and `README.md`.
+This script runs `cargo test --workspace`, compiles release binaries, and produces:
+- **Build package**: `dist/linux-x64/` (`gtasa-editor`, `gtasa-cli`, `gtasa-mcp`, `gtasa.png`, `gtasa.desktop`, `install.sh`, `README-LINUX.txt`, `LICENSE.txt`)
+- **Setup (`.deb`)**: `dist/gtasa-setup-linux-x64.deb` (+ `.sha256`, when `dpkg-deb` is available)
+- **Portable**: `dist/gtasa-portable-linux-x64.tar.gz` (+ `.sha256`)
+- **Single**: `dist/gtasa-single-linux-x64` (+ `.sha256`, standalone `gtasa-editor` binary)
+
+*(Pass `--skip-tests` and/or `--skip-build` to package pre-built binaries.)*
 
 ### 2. Windows x64 Cross-Build from Linux (MinGW + NSIS)
 
@@ -79,9 +83,10 @@ Additional tools required on Linux:
 ./packaging/windows/release-windows.sh
 ```
 
-This single script runs `cargo test --workspace`, regenerates `.ico`/`.bmp` assets via `packaging/windows/generate_assets.py`, cross-compiles all 3 `.exe` binaries with embedded PE `.rsrc` metadata (`winresource`), verifies zero MinGW runtime DLL dependencies, and produces:
-- `dist/gtasa-portable-windows-x64.zip` (+ `.sha256`)
-- `dist/gtasa-setup-windows-x64.exe` (+ `.sha256`)
+This single script runs `cargo test --workspace`, regenerates `.ico`/`.bmp` assets via `packaging/shared/generate_assets.py`, cross-compiles all 3 `.exe` binaries with embedded PE `.rsrc` metadata (`winresource`), verifies zero MinGW runtime DLL dependencies, and produces:
+- **Build package**: `dist/windows-x64/`
+- **Portable**: `dist/gtasa-portable-windows-x64.zip` (+ `.sha256`)
+- **Setup**: `dist/gtasa-setup-windows-x64.exe` (+ `.sha256`)
 
 ### 3. Windows Native (`x64` / `arm64` MSVC)
 
@@ -90,9 +95,10 @@ On Windows (`x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`) with NSIS (`m
 ```powershell
 cargo build --release --locked --target x86_64-pc-windows-msvc -p gtasa-ui-native -p gtasa-cli -p gtasa-mcp
 makensis /DAPP_VERSION=0.1.0 /DPRODUCT_NUMERIC_VERSION=0.1.0.0 /DTARGET_ARCH=x64 `
-  /DDIST_BIN_DIR=../../target/x86_64-pc-windows-msvc/release `
-  /DOUT_FILE=../../dist/gtasa-setup-windows-x64.exe `
-  packaging/windows/installer.nsi
+  /DDIST_BIN_DIR=../../../target/x86_64-pc-windows-msvc/release `
+  /DOUT_FILE=../../../dist/gtasa-setup-windows-x64.exe `
+  /DLICENSE_FILE=../../../LICENSE.txt `
+  packaging/assets/windows/installer.nsi
 ```
 
 *(Pass `TARGET_ARCH=arm64` and `aarch64-pc-windows-msvc` for Windows ARM64.)*
@@ -104,14 +110,15 @@ On macOS (`macos-latest` builds both Apple Silicon natively and Intel `x86_64-ap
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-cargo build --release --locked --target aarch64-apple-darwin -p gtasa-ui-native -p gtasa-cli -p gtasa-mcp
-./packaging/macos/package-macos.sh arm64 aarch64-apple-darwin 0.1.0
-
-cargo build --release --locked --target x86_64-apple-darwin -p gtasa-ui-native -p gtasa-cli -p gtasa-mcp
-./packaging/macos/package-macos.sh x64 x86_64-apple-darwin 0.1.0
+./packaging/macos/release-macos.sh arm64 aarch64-apple-darwin
+./packaging/macos/release-macos.sh x64 x86_64-apple-darwin
 ```
 
-- **Output**: `dist/gtasa-portable-macos-arm64.tar.gz` and `dist/gtasa-portable-macos-x64.tar.gz` (containing `gtasa.app` with `gtasa.icns`, `gtasa-cli`, `gtasa-mcp`, `LICENSE.txt`, and `README.md`).
+Each run produces:
+- **Build package**: `dist/macos-<arch>/` (`gtasa.app` with `gtasa.icns`, `gtasa-cli`, `gtasa-mcp`, `README-MACOS.txt`, `LICENSE.txt`)
+- **Setup (`.pkg`)**: `dist/gtasa-setup-macos-<arch>.pkg` (+ `.sha256`, when `pkgbuild` is available)
+- **Portable**: `dist/gtasa-portable-macos-<arch>.tar.gz` (+ `.sha256`)
+- **Single (`.dmg`)**: `dist/gtasa-single-macos-<arch>.dmg` (+ `.sha256`, when `hdiutil` is available)
 
 ---
 

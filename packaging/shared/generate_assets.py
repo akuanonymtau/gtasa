@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGO_PATH = ROOT / "assets" / "branding" / "logo.png"
-OUT_DIR = Path(__file__).resolve().parent
+WINDOWS_ASSETS_DIR = ROOT / "packaging" / "assets" / "windows"
 
 
 def build_ico(logo: Image.Image, out_path: Path) -> None:
@@ -45,11 +45,12 @@ def build_header_bmp(logo: Image.Image, out_path: Path) -> None:
 
 
 def main() -> None:
+    WINDOWS_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     logo = Image.open(LOGO_PATH).convert("RGBA")
-    build_ico(logo, OUT_DIR / "gtasa.ico")
-    build_wizard_bmp(logo, OUT_DIR / "wizard.bmp")
-    build_header_bmp(logo, OUT_DIR / "header.bmp")
-    print("Generated gtasa.ico, wizard.bmp, header.bmp")
+    build_ico(logo, WINDOWS_ASSETS_DIR / "gtasa.ico")
+    build_wizard_bmp(logo, WINDOWS_ASSETS_DIR / "wizard.bmp")
+    build_header_bmp(logo, WINDOWS_ASSETS_DIR / "header.bmp")
+    print(f"Generated gtasa.ico, wizard.bmp, header.bmp in {WINDOWS_ASSETS_DIR}")
 
 
 if __name__ == "__main__":
