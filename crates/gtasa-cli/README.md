@@ -2,7 +2,12 @@
 
 `gtasa-cli` is the headless command-line tool and JSON-RPC 2.0 stdio bridge for inspecting, exporting, validating, diffing, and patching GTA San Andreas `.gxt` (version 4) files.
 
-> **Note:** AI-powered auto-translation lives in `gtasa-service` and is currently exposed through the desktop GUI (`gtasa-editor`). With `gtasa-cli`, translation is performed via an **export -> translate -> patch** workflow.
+> [!IMPORTANT]
+> **Design Rule — No Embedded AI SDK in `gtasa-cli`:**
+> `gtasa-cli` intentionally does **not** include an AI SDK or an LLM-based `translate` subcommand, and adding one is prohibited. `gtasa-cli` (alongside `gtasa-mcp`) is a **deterministic tool built for AI agents**, scripts, and external UIs. Embedding an AI SDK inside the CLI would create a redundant `AI Agent -> CLI -> Another AI Agent` loop and mix deterministic binary file operations with non-deterministic API calls.
+>
+> - **For AI Agents & Automation**: Drive `gtasa-cli` directly (`export` -> translate in the calling agent/pipeline -> `patch`).
+> - **For Interactive Human Users**: Use the desktop GUI (`gtasa-editor`), which integrates `gtasa-service`'s AI module directly.
 
 ---
 

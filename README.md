@@ -7,7 +7,7 @@ Lightweight, modular desktop editor, CLI, and MCP server for GTA San Andreas `.g
 - **`gtasa-core`**: GXT v4 binary parser/serializer (sorted `TKEY` JamCRC hashes, 4-byte `TABL` alignment padding), lossless GTA SA 8-bit charset codec, `~...~` tag linter, CRC32 dictionary lookup, and diff engine.
 - **`gtasa-service`**: UI-agnostic session state, search/filter queries, undo/redo, and atomic saves (`.bak` backup + `.changes.json` audit log) with JSON-serializable DTOs.
 - **`gtasa-ui-native` (`gtasa-editor`)**: Tidy 3-panel native desktop UI (`eframe`/`egui`) with virtualized table scrolling, side-by-side reference comparison, tag syntax highlighting, live 16:9 GTA SA HUD/subtitle preview, and AI review mode via file watcher.
-- **`gtasa-cli`**: Headless CLI (`inspect`, `export`, `validate`, `diff`, `patch`) plus `--json-rpc` stdio server mode.
+- **`gtasa-cli`**: Headless, deterministic CLI (`inspect`, `export`, `validate`, `diff`, `patch`) plus `--json-rpc` stdio server mode. Intentionally contains **no** embedded AI SDK (the CLI is a tool *for* AI agents, not an AI wrapper; see [crates/gtasa-cli/README.md](crates/gtasa-cli/README.md)).
 - **`gtasa-mcp`**: Model Context Protocol (MCP) server over `stdio` exposing `gtasa_inspect_file`, `gtasa_search`, `gtasa_get_batch`, `gtasa_patch_entries`, `gtasa_validate`, and `gtasa_diff`.
 
 ---
