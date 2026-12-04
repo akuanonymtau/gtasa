@@ -133,12 +133,33 @@ fn exec_raw_chat(cfg: &AiConfig, items: &[AiTranslationInput]) -> Result<String,
     ]);
     let options = ChatOptions::default().with_temperature(cfg.temperature as f64);
 
-    let res = run_async(client.exec_chat(model, chat_req, Some(&options)))?
-        .map_err(|e| AiError::Sdk(e.to_string()))?;
-
-    res.first_text()
-        .map(str::to_string)
-        .ok_or_else(|| AiError::InvalidResponse("AI returned empty response".to_string()))
+    // Retry momentary RPM 429 spikes, but fail fast on daily quota exhaustion.
+    let mut last_err = None;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(1 << attempt));
+        }
+        match run_async(client.exec_chat(model.clone(), chat_req.clone(), Some(&options)))? {
+            Ok(res) => {
+                return res
+                    .first_text()
+                    .map(str::to_string)
+                    .ok_or_else(|| AiError::InvalidResponse("AI returned empty response".to_string()));
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                let is_rpm_429 = msg.contains("429")
+                    && !msg.contains("PerDay")
+                    && !msg.contains("FreeTier")
+                    && !msg.contains("per day");
+                last_err = Some(AiError::Sdk(msg));
+                if !is_rpm_429 {
+                    break;
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| AiError::Sdk("Unknown AI SDK error".to_string())))
 }
 
 pub fn translate_batch(

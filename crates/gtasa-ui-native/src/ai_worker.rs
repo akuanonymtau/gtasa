@@ -1,8 +1,8 @@
 //! Multi-channel background worker for concurrent AI model discovery and translation.
 
 use gtasa_service::{
-    fetch_available_models, translate_batch, translate_batch_resilient, AiConfig,
-    AiTranslationInput, AiTranslationOutput,
+    expand_chunk_results, fetch_available_models, plan_translation_batches, translate_batch,
+    translate_batch_resilient, AiConfig, AiTranslationInput, AiTranslationOutput,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -119,35 +119,35 @@ impl AiWorker {
         self.cancel_flag = Arc::new(AtomicBool::new(false));
         let cancel = self.cancel_flag.clone();
 
+        let chunks = plan_translation_batches(items, cfg.batch_size);
+        let total: usize = chunks.iter().map(|c| c.total_targets()).sum();
+
         self.batch_running = true;
         self.batch_done = 0;
-        self.batch_total = items.len();
+        self.batch_total = total;
 
         std::thread::spawn(move || {
-            let chunk_size = cfg.batch_size.clamp(1, 40);
-            let total = items.len();
             let (mut done, mut total_applied, mut total_failed) = (0, 0, 0);
             let (mut error, mut cancelled) = (None, false);
 
-            for chunk in items.chunks(chunk_size) {
+            for chunk in chunks {
                 if cancel.load(Ordering::SeqCst) {
                     cancelled = true;
                     break;
                 }
-                match translate_batch_resilient(&cfg, chunk) {
+                let chunk_targets = chunk.total_targets();
+                match translate_batch_resilient(&cfg, &chunk.inputs) {
                     Ok(results) => {
-                        let mut outputs = Vec::new();
-                        let mut item_errors = 0;
-                        for r in results {
-                            match r {
-                                Ok(o) => outputs.push(o),
-                                Err(_) => item_errors += 1,
-                            }
-                        }
-                        done += chunk.len();
+                        let (outputs, item_errors) = expand_chunk_results(results, &chunk.targets);
+                        done += chunk_targets;
                         total_applied += outputs.len();
                         total_failed += item_errors;
-                        let _ = tx.send(AiWorkerEvent::BatchChunk { done, total, outputs, item_errors });
+                        let _ = tx.send(AiWorkerEvent::BatchChunk {
+                            done,
+                            total,
+                            outputs,
+                            item_errors,
+                        });
                         ctx.request_repaint();
                     }
                     Err(e) => {
@@ -157,7 +157,12 @@ impl AiWorker {
                 }
             }
 
-            let _ = tx.send(AiWorkerEvent::BatchFinished { total_applied, total_failed, cancelled, error });
+            let _ = tx.send(AiWorkerEvent::BatchFinished {
+                total_applied,
+                total_failed,
+                cancelled,
+                error,
+            });
             ctx.request_repaint();
         });
     }

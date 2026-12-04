@@ -32,59 +32,79 @@ struct RawTranslationItem {
 
 pub(crate) fn build_system_prompt(cfg: &AiConfig) -> String {
     format!(
-        "You are an expert video game localization specialist for Grand Theft Auto: San Andreas (GTA SA).\n\
-         Target language: {lang}.\n\n\
-         Guidelines:\n\
-         {rules}\n\n\
-         Technical constraints:\n\
-         1. Only use printable ASCII (0x20..=0x7E) or supported GTA SA Latin-1 accents. Never use curly quotes, em-dashes, ellipsis chars, or emojis.\n\
-         2. Output ONLY a valid JSON array matching input IDs: [{{\"id\": 0, \"text\": \"...\"}}].",
+        "GTA San Andreas GXT localizer. Target: {lang}.\n\
+         Rules:\n{rules}\n\
+         Constraints: Printable ASCII (0x20..=0x7E) or GTA SA Latin-1 only (no curly quotes, em-dash, ellipsis, emoji). \
+         Reply ONLY with a compact JSON object mapping each id to its translated string: {{\"0\":\"...\",\"1\":\"...\"}}.",
         lang = cfg.target_language.trim(),
         rules = cfg.style_instructions.trim(),
     )
 }
 
 pub(crate) fn build_user_prompt(items: &[AiTranslationInput], target_language: &str) -> String {
+    let single_table = items
+        .first()
+        .map(|f| f.table.as_str())
+        .filter(|t| items.iter().all(|i| i.table == *t));
+
     let payload: Vec<Value> = items
         .iter()
         .enumerate()
         .map(|(idx, item)| {
-            let mut obj = serde_json::Map::new();
-            obj.insert("id".to_string(), json!(idx));
-            obj.insert("table".to_string(), json!(item.table));
-            if let Some(k) = &item.key {
-                obj.insert("key".to_string(), json!(k));
+            let ctx = match (single_table, item.key.as_deref()) {
+                (Some(_), Some(k)) => k.to_string(),
+                (Some(_), None) => String::new(),
+                (None, Some(k)) => format!("{}:{k}", item.table),
+                (None, None) => item.table.clone(),
+            };
+            let draft = item
+                .current_text
+                .as_deref()
+                .filter(|c| *c != item.source_text && !c.trim().is_empty());
+
+            match draft {
+                Some(d) => json!([idx, ctx, item.source_text, d]),
+                None => json!([idx, ctx, item.source_text]),
             }
-            obj.insert("source".to_string(), json!(item.source_text));
-            if let Some(cur) = &item.current_text {
-                if cur != &item.source_text && !cur.trim().is_empty() {
-                    obj.insert("draft_to_improve".to_string(), json!(cur));
-                }
-            }
-            Value::Object(obj)
         })
         .collect();
 
+    let table_hdr = single_table
+        .map(|t| format!(" Table: {t}."))
+        .unwrap_or_default();
+    let compact_json = serde_json::to_string(&payload).unwrap_or_default();
+
     format!(
-        "Translate/naturalize each entry into {target_language}. \
-         If 'draft_to_improve' is present and sounds literal or awkward, rewrite it naturally using 'source'. \
-         Return ONLY a JSON array of {{\"id\": <int>, \"text\": <string>}}:\n{}",
-        serde_json::to_string_pretty(&payload).unwrap_or_default()
+        "Translate to {target_language}.{table_hdr} \
+         Input rows: [id, key, source] or [id, key, source, draft_to_improve]. \
+         Return ONLY JSON {{\"0\":\"...\"}}:\n{compact_json}"
     )
+}
+
+fn parse_id_map(slice: &str) -> Result<HashMap<usize, String>, AiError> {
+    if slice.starts_with('{') {
+        let map: HashMap<String, String> = serde_json::from_str(slice)
+            .map_err(|e| AiError::InvalidResponse(format!("JSON object parse error: {e} | raw: {slice}")))?;
+        let mut by_id = HashMap::with_capacity(map.len());
+        for (k, v) in map {
+            if let Ok(id) = k.trim().parse::<usize>() {
+                by_id.insert(id, v);
+            }
+        }
+        return Ok(by_id);
+    }
+
+    let parsed: Vec<RawTranslationItem> = serde_json::from_str(slice)
+        .map_err(|e| AiError::InvalidResponse(format!("JSON array parse error: {e} | raw: {slice}")))?;
+    Ok(parsed.into_iter().map(|item| (item.id, item.text)).collect())
 }
 
 pub(crate) fn parse_and_validate_resilient(
     raw: &str,
     inputs: &[AiTranslationInput],
 ) -> Result<Vec<Result<AiTranslationOutput, String>>, AiError> {
-    let slice = extract_json_array_slice(raw)?;
-    let parsed: Vec<RawTranslationItem> = serde_json::from_str(slice)
-        .map_err(|e| AiError::InvalidResponse(format!("JSON parse error: {e} | raw: {slice}")))?;
-
-    let mut by_id: HashMap<usize, String> = HashMap::new();
-    for item in parsed {
-        by_id.insert(item.id, item.text);
-    }
+    let slice = extract_json_slice(raw)?;
+    let mut by_id = parse_id_map(slice)?;
 
     let mut out = Vec::with_capacity(inputs.len());
     for (idx, input) in inputs.iter().enumerate() {
@@ -136,7 +156,7 @@ pub(crate) fn parse_and_validate_translations(
         .collect()
 }
 
-fn extract_json_array_slice(raw: &str) -> Result<&str, AiError> {
+fn extract_json_slice(raw: &str) -> Result<&str, AiError> {
     let trimmed = raw.trim();
     let stripped = if let Some(rest) = trimmed.strip_prefix("```") {
         let rest = rest
@@ -149,14 +169,25 @@ fn extract_json_array_slice(raw: &str) -> Result<&str, AiError> {
         trimmed
     };
 
-    let start = stripped
-        .find('[')
-        .ok_or_else(|| AiError::InvalidResponse(format!("no JSON array in output: {stripped}")))?;
+    let obj_start = stripped.find('{');
+    let arr_start = stripped.find('[');
+    let (open, close) = match (obj_start, arr_start) {
+        (Some(o), Some(a)) if o < a => ('{', '}'),
+        (Some(_), None) => ('{', '}'),
+        (_, Some(_)) => ('[', ']'),
+        (None, None) => {
+            return Err(AiError::InvalidResponse(format!(
+                "no JSON object or array in output: {stripped}"
+            )));
+        }
+    };
+
+    let start = stripped.find(open).unwrap();
     let end = stripped
-        .rfind(']')
-        .ok_or_else(|| AiError::InvalidResponse(format!("unclosed JSON array: {stripped}")))?;
+        .rfind(close)
+        .ok_or_else(|| AiError::InvalidResponse(format!("unclosed JSON in output: {stripped}")))?;
     if end < start {
-        return Err(AiError::InvalidResponse("malformed JSON array bounds".to_string()));
+        return Err(AiError::InvalidResponse("malformed JSON bounds".to_string()));
     }
     Ok(&stripped[start..=end])
 }
@@ -166,7 +197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resilient_parser_keeps_valid_items_when_one_fails() {
+    fn resilient_parser_supports_compact_object_and_legacy_array() {
         let inputs = vec![
             AiTranslationInput {
                 table: "MAIN".to_string(),
@@ -183,9 +214,14 @@ mod tests {
                 current_text: None,
             },
         ];
-        let raw = "[{\"id\": 0, \"text\": \"~y~Lowrider\"}, {\"id\": 1, \"text\": \"~rGagal\"}]";
-        let res = parse_and_validate_resilient(raw, &inputs).unwrap();
+        let compact = "{\"0\":\"~y~Lowrider\",\"1\":\"~rGagal\"}";
+        let res = parse_and_validate_resilient(compact, &inputs).unwrap();
         assert!(res[0].is_ok());
-        assert!(res[1].is_err());
+        assert!(res[1].is_ok() == false);
+
+        let legacy = "[{\"id\": 0, \"text\": \"~y~Lowrider\"}, {\"id\": 1, \"text\": \"~rGagal\"}]";
+        let res2 = parse_and_validate_resilient(legacy, &inputs).unwrap();
+        assert!(res2[0].is_ok());
+        assert!(res2[1].is_err());
     }
 }

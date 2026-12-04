@@ -8,10 +8,9 @@ use std::fs;
 use std::path::PathBuf;
 
 const DEFAULT_STYLE_INSTRUCTIONS: &str = "\
-- Translate naturally and idiomatically like an official GTA: San Andreas localization, NOT literal word-for-word translation.\n\
-- Match 1990s Los Santos street/gang/hip-hop tone for dialogue, and keep HUD/menu strings concise.\n\
-- Preserve iconic GTA, automotive, and slang terms instead of translating literally (e.g., keep 'Lowrider' as 'Lowrider', NOT 'pengendara rendah'; keep 'Grove Street', 'Ballas', 'Vagos', 'Drive-by', 'Homie', 'Respect', \"Pay 'n' Spray\", 'Ammu-Nation', 'Los Santos', 'San Fierro', 'Las Venturas', 'CJ', 'Big Smoke', 'Sweet', 'Ryder', 'OG Loc').\n\
-- Preserve every GTA SA formatting tag (~z~, ~n~, ~r~, ~g~, ~b~, ~y~, ~w~, ~h~, ~s~, ~1~, ~a~, ~k~~...~, ~u~, ~d~, ~<~, ~>~) exactly intact.";
+- Natural, idiomatic GTA: San Andreas localization (90s Los Santos street/gang tone for dialogue; crisp HUD/menu labels).\n\
+- Keep iconic terms untranslated: Lowrider, Grove Street, Ballas, Vagos, Drive-by, Homie, Respect, Pay 'n' Spray, Ammu-Nation, Los Santos, San Fierro, Las Venturas, CJ, Big Smoke, Sweet, Ryder, OG Loc.\n\
+- Preserve all ~...~ tags (~z~, ~n~, ~r~, ~g~, ~b~, ~y~, ~w~, ~h~, ~s~, ~1~, ~a~, ~k~~...~, ~u~, ~d~, ~<~, ~>~) exactly intact.";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -60,7 +59,7 @@ impl Default for AiConfig {
             target_language: "Indonesian (Bahasa Indonesia)".to_string(),
             style_instructions: DEFAULT_STYLE_INSTRUCTIONS.to_string(),
             temperature: 0.3,
-            batch_size: 15,
+            batch_size: 60,
         }
     }
 }

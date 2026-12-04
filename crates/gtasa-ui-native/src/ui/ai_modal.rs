@@ -174,7 +174,7 @@ fn render_localization_card(app: &mut GtasaEditorApp, ui: &mut egui::Ui) {
                 ui.end_row();
 
                 ui.label("Batch Chunk Size:");
-                ui.add(egui::DragValue::new(&mut app.ai_config.batch_size).range(1..=40));
+                ui.add(egui::DragValue::new(&mut app.ai_config.batch_size).range(1..=200));
                 ui.end_row();
             });
 

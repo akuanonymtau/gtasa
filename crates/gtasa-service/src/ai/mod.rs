@@ -1,5 +1,6 @@
 //! Pure-SDK AI localization module built over the `genai` crate.
 
+pub mod batch;
 pub mod client;
 pub mod config;
 pub mod filter;
@@ -7,6 +8,7 @@ pub mod languages;
 pub mod prompt;
 pub mod providers;
 
+pub use batch::{expand_chunk_results, plan_translation_batches, BatchTarget, PlannedChunk};
 pub use client::{fetch_available_models, translate_batch, translate_batch_resilient};
 pub use config::{ai_config_path, load_ai_config, save_ai_config, AiConfig, AiProfile};
 pub use filter::is_translatable_entry;
