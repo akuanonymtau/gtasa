@@ -37,7 +37,7 @@ InstallDirRegKey HKCU "${UNINST_REG_KEY}" "InstallLocation"
 RequestExecutionLevel user
 ShowInstDetails show
 ShowUninstDetails show
-SetCompressor /SOLID lzma
+SetCompressor zlib
 
 VIProductVersion "${PRODUCT_NUMERIC_VERSION}"
 VIAddVersionKey "ProductName" "${APP_NAME}"

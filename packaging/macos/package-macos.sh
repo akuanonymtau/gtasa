@@ -87,6 +87,11 @@ ${ICON_PLIST_ENTRY}
 EOF
 
 mkdir -p "$DIST_DIR"
+if command -v codesign >/dev/null 2>&1; then
+    codesign --force --deep --sign - "$APP_DIR"
+    codesign --force --sign - "$STAGE_DIR/gtasa-cli"
+    codesign --force --sign - "$STAGE_DIR/gtasa-mcp"
+fi
 tar -C "$STAGE_ROOT" -czf "$OUT_TARBALL" "$BUNDLE_NAME"
 rm -rf "$STAGE_ROOT"
 

@@ -61,7 +61,6 @@ pub fn render_translate_to_modal(app: &mut GtasaEditorApp, ctx: &egui::Context, 
                 });
                 ui.separator();
             }
-
             ui.horizontal(|ui| {
                 ui.label("Scope:");
                 egui::ComboBox::from_id_salt("one_click_scope_combo")
@@ -73,20 +72,11 @@ pub fn render_translate_to_modal(app: &mut GtasaEditorApp, ctx: &egui::Context, 
                         }
                     });
             });
-            ui.label(
-                RichText::new("Auto-skips tag-only entries (~z~4, ~1~), code IDs (STEAL_4), & translated rows.")
-                    .small()
-                    .weak(),
-            );
+            ui.label(RichText::new("Auto-skips tag-only (~z~4, ~1~), code IDs (STEAL_4), & translated rows.").small().weak());
             ui.add_space(4.0);
-
             ui.horizontal(|ui| {
                 ui.label("Search Language:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut app.translate_to_search)
-                        .hint_text("Type language (e.g. Indonesian, Jawa, Spanish)...")
-                        .desired_width(f32::INFINITY),
-                );
+                ui.add(egui::TextEdit::singleline(&mut app.translate_to_search).hint_text("Type language (e.g. Indonesian, Jawa, Spanish)...").desired_width(f32::INFINITY));
             });
             ui.add_space(4.0);
 
