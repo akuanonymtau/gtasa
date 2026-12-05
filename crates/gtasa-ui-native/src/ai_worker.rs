@@ -150,6 +150,18 @@ impl AiWorker {
                         });
                         ctx.request_repaint();
                     }
+                    Err(gtasa_service::AiError::InvalidResponse(_)) => {
+                        // Skip only the malformed chunk instead of aborting the whole batch.
+                        done += chunk_targets;
+                        total_failed += chunk_targets;
+                        let _ = tx.send(AiWorkerEvent::BatchChunk {
+                            done,
+                            total,
+                            outputs: Vec::new(),
+                            item_errors: chunk_targets,
+                        });
+                        ctx.request_repaint();
+                    }
                     Err(e) => {
                         error = Some(e.to_string());
                         break;

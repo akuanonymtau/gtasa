@@ -35,7 +35,7 @@ pub(crate) fn build_system_prompt(cfg: &AiConfig) -> String {
         "GTA San Andreas GXT localizer. Target: {lang}.\n\
          Rules:\n{rules}\n\
          Constraints: Printable ASCII (0x20..=0x7E) or GTA SA Latin-1 only (no curly quotes, em-dash, ellipsis, emoji). \
-         Reply ONLY with a compact JSON object mapping each id to its translated string: {{\"0\":\"...\",\"1\":\"...\"}}.",
+         Reply ONLY with a compact JSON object mapping each id to its translated string (escape any internal double quotes as \\\"): {{\"0\":\"...\",\"1\":\"...\"}}.",
         lang = cfg.target_language.trim(),
         rules = cfg.style_instructions.trim(),
     )
@@ -83,20 +83,100 @@ pub(crate) fn build_user_prompt(items: &[AiTranslationInput], target_language: &
 
 fn parse_id_map(slice: &str) -> Result<HashMap<usize, String>, AiError> {
     if slice.starts_with('{') {
-        let map: HashMap<String, String> = serde_json::from_str(slice)
-            .map_err(|e| AiError::InvalidResponse(format!("JSON object parse error: {e} | raw: {slice}")))?;
-        let mut by_id = HashMap::with_capacity(map.len());
-        for (k, v) in map {
-            if let Ok(id) = k.trim().parse::<usize>() {
-                by_id.insert(id, v);
+        if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(slice) {
+            let mut by_id = HashMap::with_capacity(map.len());
+            for (k, v) in map {
+                if let Ok(id) = k.trim().parse::<usize>() {
+                    by_id.insert(id, v);
+                }
             }
+            return Ok(by_id);
         }
-        return Ok(by_id);
+
+        // Fallback recovery when the LLM emits an unescaped `"` inside a value
+        // (e.g. `{"4":"... 'Dragons."jis","5":"..."}`).
+        let recovered = recover_id_map_entries(slice);
+        if !recovered.is_empty() {
+            return Ok(recovered);
+        }
+
+        let err = serde_json::from_str::<HashMap<String, String>>(slice).unwrap_err();
+        return Err(AiError::InvalidResponse(format!(
+            "JSON object parse error: {err} | raw: {slice}"
+        )));
     }
 
     let parsed: Vec<RawTranslationItem> = serde_json::from_str(slice)
         .map_err(|e| AiError::InvalidResponse(format!("JSON array parse error: {e} | raw: {slice}")))?;
     Ok(parsed.into_iter().map(|item| (item.id, item.text)).collect())
+}
+
+/// Recover `"<id>":"<value>"` pairs from a malformed JSON object where a value
+/// contains unescaped `"` characters.
+fn recover_id_map_entries(slice: &str) -> HashMap<usize, String> {
+    use regex::Regex;
+    use std::sync::OnceLock;
+
+    static RE_KEY: OnceLock<Regex> = OnceLock::new();
+    let re_key = RE_KEY.get_or_init(|| {
+        Regex::new(r#"(?:^|[\{,])\s*"(\d+)"\s*:\s*""#).expect("valid id key regex")
+    });
+
+    let matches: Vec<(usize, usize, usize)> = re_key
+        .captures_iter(slice)
+        .filter_map(|caps| {
+            let full = caps.get(0)?;
+            let id: usize = caps.get(1)?.as_str().parse().ok()?;
+            Some((id, full.start(), full.end()))
+        })
+        .collect();
+
+    let mut by_id = HashMap::with_capacity(matches.len());
+    for i in 0..matches.len() {
+        let (id, _, val_start) = matches[i];
+        let val_limit = if i + 1 < matches.len() {
+            matches[i + 1].1
+        } else {
+            slice.rfind('}').unwrap_or(slice.len())
+        };
+        if val_start > val_limit {
+            continue;
+        }
+        let raw_segment = slice[val_start..val_limit].trim_end();
+        let Some(inner) = raw_segment.strip_suffix('"') else {
+            continue;
+        };
+
+        // Fast path: valid JSON string content.
+        let quoted = format!("\"{inner}\"");
+        if let Ok(decoded) = serde_json::from_str::<String>(&quoted) {
+            by_id.insert(id, decoded);
+            continue;
+        }
+
+        // Escape any unescaped `"` inside `inner` while preserving already-escaped `\"`.
+        let mut sanitized = String::with_capacity(inner.len() + 4);
+        let mut escaped = false;
+        for ch in inner.chars() {
+            if escaped {
+                sanitized.push(ch);
+                escaped = false;
+            } else if ch == '\\' {
+                sanitized.push(ch);
+                escaped = true;
+            } else if ch == '"' {
+                sanitized.push_str("\\\"");
+            } else {
+                sanitized.push(ch);
+            }
+        }
+        let requoted = format!("\"{sanitized}\"");
+        if let Ok(decoded) = serde_json::from_str::<String>(&requoted) {
+            by_id.insert(id, decoded);
+        }
+    }
+
+    by_id
 }
 
 pub(crate) fn parse_and_validate_resilient(
@@ -223,5 +303,35 @@ mod tests {
         let res2 = parse_and_validate_resilient(legacy, &inputs).unwrap();
         assert!(res2[0].is_ok());
         assert!(res2[1].is_err());
+    }
+
+    #[test]
+    fn recovers_entries_with_unescaped_quotes_in_json_values() {
+        let inputs = vec![
+            AiTranslationInput {
+                table: "MAIN".to_string(),
+                crc32: 1,
+                key: None,
+                source_text: "~z~I'll meet you back at 'Dragons.'".to_string(),
+                current_text: None,
+            },
+            AiTranslationInput {
+                table: "MAIN".to_string(),
+                crc32: 2,
+                key: None,
+                source_text: "~s~Come back between 07:00 and 18:00.".to_string(),
+                current_text: None,
+            },
+        ];
+        let malformed = r#"{"0":"~z~Gua temuin lu lagi di 'Dragons."jis","1":"~s~Kembali lagi antara jam 07:00 dan 18:00."}"#;
+        let res = parse_and_validate_resilient(malformed, &inputs).unwrap();
+        assert_eq!(
+            res[0].as_ref().unwrap().translated_text,
+            "~z~Gua temuin lu lagi di 'Dragons.\"jis"
+        );
+        assert_eq!(
+            res[1].as_ref().unwrap().translated_text,
+            "~s~Kembali lagi antara jam 07:00 dan 18:00."
+        );
     }
 }
