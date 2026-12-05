@@ -19,6 +19,9 @@ pub struct AiProfile {
     pub name: String,
     pub provider: AiProviderPreset,
     pub api_key: String,
+    pub secret_key: String,
+    pub region: String,
+    pub project_id: String,
     pub model: String,
     pub custom_endpoint: String,
 }
@@ -30,6 +33,9 @@ impl Default for AiProfile {
             name: "Default Profile".to_string(),
             provider: AiProviderPreset::Gemini,
             api_key: String::new(),
+            secret_key: String::new(),
+            region: String::new(),
+            project_id: String::new(),
             model: String::new(),
             custom_endpoint: String::new(),
         }
@@ -107,6 +113,9 @@ impl AiConfig {
             name: format!("{} #{n}", provider.display_name()),
             provider,
             api_key: String::new(),
+            secret_key: String::new(),
+            region: String::new(),
+            project_id: String::new(),
             model: String::new(),
             custom_endpoint: String::new(),
         };
@@ -145,11 +154,20 @@ impl AiConfig {
 
     pub fn is_ready(&self) -> bool {
         let p = self.active_profile();
-        let has_model = !p.model.trim().is_empty();
-        let has_key = !p.provider.requires_api_key() || !p.api_key.trim().is_empty();
-        let has_ep =
-            p.provider != AiProviderPreset::CustomOpenAi || !p.custom_endpoint.trim().is_empty();
-        has_model && has_key && has_ep
+        match p.provider {
+            AiProviderPreset::DeepL => !p.api_key.trim().is_empty(),
+            AiProviderPreset::GoogleCloudTranslate => !p.project_id.trim().is_empty(),
+            AiProviderPreset::AwsTranslate => {
+                !p.api_key.trim().is_empty() && !p.secret_key.trim().is_empty()
+            }
+            _ => {
+                let has_model = !p.model.trim().is_empty();
+                let has_key = !p.provider.requires_api_key() || !p.api_key.trim().is_empty();
+                let has_ep = p.provider != AiProviderPreset::CustomOpenAi
+                    || !p.custom_endpoint.trim().is_empty();
+                has_model && has_key && has_ep
+            }
+        }
     }
 
     pub fn reset_style_defaults(&mut self) {

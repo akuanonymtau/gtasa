@@ -76,7 +76,17 @@ pub(super) fn render_profile_editor(
                     .selected_text(profile.provider.display_name())
                     .width(300.0)
                     .show_ui(ui, |ui| {
-                        for &preset in AiProviderPreset::ALL {
+                        ui.label(RichText::new("LLM AI SDK (genai)").small().weak());
+                        for &preset in AiProviderPreset::LLM_PRESETS {
+                            ui.selectable_value(&mut profile.provider, preset, preset.display_name());
+                        }
+                        ui.separator();
+                        ui.label(
+                            RichText::new("Official Translation SDKs (Free Tier)")
+                                .small()
+                                .weak(),
+                        );
+                        for &preset in AiProviderPreset::MT_SDK_PRESETS {
                             ui.selectable_value(&mut profile.provider, preset, preset.display_name());
                         }
                     });
@@ -101,41 +111,115 @@ pub(super) fn render_profile_editor(
                     ui.end_row();
                 }
 
-                let requires_key = profile.provider.requires_api_key();
-                ui.label("API Key:");
-                ui.horizontal(|ui| {
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut profile.api_key)
-                                .password(!show_key)
-                                .hint_text(if requires_key {
-                                    "Paste provider API key..."
-                                } else {
-                                    "Optional for local/custom..."
-                                })
-                                .desired_width(245.0),
-                        )
-                        .changed()
-                    {
-                        changed = true;
+                match profile.provider {
+                    AiProviderPreset::GoogleCloudTranslate => {
+                        ui.label("GCP Project ID:");
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut profile.project_id)
+                                    .hint_text("my-gcp-project (uses ADC / GOOGLE_APPLICATION_CREDENTIALS)")
+                                    .desired_width(300.0),
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.end_row();
                     }
-                    if ui.button(if show_key { "Hide" } else { "Show" }).clicked() {
-                        app.ai_show_api_key = !app.ai_show_api_key;
+                    AiProviderPreset::AwsTranslate => {
+                        ui.label("Access Key ID:");
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut profile.api_key)
+                                    .password(!show_key)
+                                    .hint_text("AWS Access Key ID...")
+                                    .desired_width(300.0),
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.end_row();
+
+                        ui.label("Secret Key:");
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut profile.secret_key)
+                                        .password(!show_key)
+                                        .hint_text("AWS Secret Access Key...")
+                                        .desired_width(245.0),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            if ui.button(if show_key { "Hide" } else { "Show" }).clicked() {
+                                app.ai_show_api_key = !app.ai_show_api_key;
+                            }
+                        });
+                        ui.end_row();
+
+                        ui.label("AWS Region:");
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut profile.region)
+                                    .hint_text("us-east-1 (default if blank)")
+                                    .desired_width(300.0),
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.end_row();
                     }
-                });
-                ui.end_row();
+                    _ => {
+                        let requires_key = profile.provider.requires_api_key();
+                        let key_hint = if profile.provider == AiProviderPreset::DeepL {
+                            "DeepL Auth Key (free keys end with :fx)..."
+                        } else if requires_key {
+                            "Paste provider API key..."
+                        } else {
+                            "Optional for local/custom..."
+                        };
+                        ui.label("API Key:");
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut profile.api_key)
+                                        .password(!show_key)
+                                        .hint_text(key_hint)
+                                        .desired_width(245.0),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            if ui.button(if show_key { "Hide" } else { "Show" }).clicked() {
+                                app.ai_show_api_key = !app.ai_show_api_key;
+                            }
+                        });
+                        ui.end_row();
+                    }
+                }
             });
 
         if changed {
             let _ = save_ai_config(&app.ai_config);
         }
 
-        let key_ok = !app.ai_config.active_profile().api_key.trim().is_empty()
-            || !app.ai_config.active_provider().requires_api_key();
-        let status = if key_ok {
-            RichText::new("Profile & API key saved locally.").small().color(pal.ok)
+        let active_p = app.ai_config.active_profile();
+        let creds_ok = match active_p.provider {
+            AiProviderPreset::GoogleCloudTranslate => !active_p.project_id.trim().is_empty(),
+            AiProviderPreset::AwsTranslate => {
+                !active_p.api_key.trim().is_empty() && !active_p.secret_key.trim().is_empty()
+            }
+            _ => !active_p.api_key.trim().is_empty() || !active_p.provider.requires_api_key(),
+        };
+        let status = if creds_ok {
+            RichText::new("Profile & credentials saved locally.").small().color(pal.ok)
         } else {
-            RichText::new("Enter an API key to fetch online models & translate.")
+            RichText::new("Enter required credentials to enable translation.")
                 .small()
                 .color(pal.warn)
         };

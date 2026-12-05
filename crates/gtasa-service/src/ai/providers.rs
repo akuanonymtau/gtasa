@@ -1,4 +1,4 @@
-//! AI provider presets mapped directly to `genai::adapter::AdapterKind`.
+//! AI & Machine Translation provider presets mapped directly to official Rust SDKs.
 //! No hardcoded API URLs or model names live in this crate.
 
 use genai::adapter::AdapterKind;
@@ -19,6 +19,9 @@ pub enum AiProviderPreset {
     Together,
     Fireworks,
     CustomOpenAi,
+    DeepL,
+    GoogleCloudTranslate,
+    AwsTranslate,
 }
 
 impl AiProviderPreset {
@@ -34,6 +37,29 @@ impl AiProviderPreset {
         AiProviderPreset::Together,
         AiProviderPreset::Fireworks,
         AiProviderPreset::CustomOpenAi,
+        AiProviderPreset::DeepL,
+        AiProviderPreset::GoogleCloudTranslate,
+        AiProviderPreset::AwsTranslate,
+    ];
+
+    pub const LLM_PRESETS: &'static [AiProviderPreset] = &[
+        AiProviderPreset::Gemini,
+        AiProviderPreset::Groq,
+        AiProviderPreset::OpenAi,
+        AiProviderPreset::OpenRouter,
+        AiProviderPreset::DeepSeek,
+        AiProviderPreset::Ollama,
+        AiProviderPreset::Anthropic,
+        AiProviderPreset::Xai,
+        AiProviderPreset::Together,
+        AiProviderPreset::Fireworks,
+        AiProviderPreset::CustomOpenAi,
+    ];
+
+    pub const MT_SDK_PRESETS: &'static [AiProviderPreset] = &[
+        AiProviderPreset::DeepL,
+        AiProviderPreset::GoogleCloudTranslate,
+        AiProviderPreset::AwsTranslate,
     ];
 
     pub fn id(&self) -> &'static str {
@@ -49,6 +75,9 @@ impl AiProviderPreset {
             Self::Together => "together",
             Self::Fireworks => "fireworks",
             Self::CustomOpenAi => "custom_openai",
+            Self::DeepL => "deepl",
+            Self::GoogleCloudTranslate => "google_cloud_translate",
+            Self::AwsTranslate => "aws_translate",
         }
     }
 
@@ -65,26 +94,42 @@ impl AiProviderPreset {
             Self::Together => "Together AI",
             Self::Fireworks => "Fireworks AI",
             Self::CustomOpenAi => "Custom (OpenAI-Compatible)",
+            Self::DeepL => "DeepL SDK (Free/Pro)",
+            Self::GoogleCloudTranslate => "Google Cloud Translate v3 SDK",
+            Self::AwsTranslate => "Amazon Translate SDK",
         }
     }
 
-    pub fn adapter_kind(&self) -> AdapterKind {
+    /// Returns `true` when this preset uses an official Machine Translation SDK
+    /// rather than an LLM chat-completion SDK (`genai`).
+    pub fn is_mt_sdk(&self) -> bool {
+        matches!(
+            self,
+            Self::DeepL | Self::GoogleCloudTranslate | Self::AwsTranslate
+        )
+    }
+
+    pub fn adapter_kind(&self) -> Option<AdapterKind> {
         match self {
-            Self::Gemini => AdapterKind::Gemini,
-            Self::Groq => AdapterKind::Groq,
-            Self::OpenAi | Self::CustomOpenAi => AdapterKind::OpenAI,
-            Self::OpenRouter => AdapterKind::OpenRouter,
-            Self::DeepSeek => AdapterKind::DeepSeek,
-            Self::Ollama => AdapterKind::Ollama,
-            Self::Anthropic => AdapterKind::Anthropic,
-            Self::Xai => AdapterKind::Xai,
-            Self::Together => AdapterKind::Together,
-            Self::Fireworks => AdapterKind::Fireworks,
+            Self::Gemini => Some(AdapterKind::Gemini),
+            Self::Groq => Some(AdapterKind::Groq),
+            Self::OpenAi | Self::CustomOpenAi => Some(AdapterKind::OpenAI),
+            Self::OpenRouter => Some(AdapterKind::OpenRouter),
+            Self::DeepSeek => Some(AdapterKind::DeepSeek),
+            Self::Ollama => Some(AdapterKind::Ollama),
+            Self::Anthropic => Some(AdapterKind::Anthropic),
+            Self::Xai => Some(AdapterKind::Xai),
+            Self::Together => Some(AdapterKind::Together),
+            Self::Fireworks => Some(AdapterKind::Fireworks),
+            Self::DeepL | Self::GoogleCloudTranslate | Self::AwsTranslate => None,
         }
     }
 
     pub fn requires_api_key(&self) -> bool {
-        !matches!(self, Self::Ollama | Self::CustomOpenAi)
+        !matches!(
+            self,
+            Self::Ollama | Self::CustomOpenAi | Self::GoogleCloudTranslate
+        )
     }
 
     pub fn supports_custom_endpoint(&self) -> bool {

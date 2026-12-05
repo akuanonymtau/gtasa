@@ -55,8 +55,13 @@ fn build_provider_config(profile: &AiProfile, key: &str) -> ProviderConfig {
     pcfg
 }
 
-fn build_client(profile: &AiProfile, key: String) -> Client {
-    let adapter = profile.provider.adapter_kind();
+fn build_client(profile: &AiProfile, key: String) -> Result<Client, AiError> {
+    let adapter = profile.provider.adapter_kind().ok_or_else(|| {
+        AiError::InvalidConfig(format!(
+            "{} uses an official MT SDK, not genai",
+            profile.provider.display_name()
+        ))
+    })?;
     let custom_ep =
         if profile.provider.supports_custom_endpoint() && !profile.custom_endpoint.trim().is_empty()
         {
@@ -80,12 +85,12 @@ fn build_client(profile: &AiProfile, key: String) -> Client {
                 })
             },
         );
-        Client::builder()
+        Ok(Client::builder()
             .with_adapter_kind(adapter)
             .with_service_target_resolver(resolver)
-            .build()
+            .build())
     } else {
-        Client::builder()
+        Ok(Client::builder()
             .with_adapter_kind(adapter)
             .with_auth_resolver_fn(move |_| {
                 if key.is_empty() {
@@ -94,15 +99,20 @@ fn build_client(profile: &AiProfile, key: String) -> Client {
                     Ok(Some(AuthData::from_single(key.clone())))
                 }
             })
-            .build()
+            .build())
     }
 }
 
 /// Query available models live from the active AI profile's provider via `genai`.
 pub fn fetch_available_models(cfg: &AiConfig) -> Result<Vec<String>, AiError> {
     let profile = cfg.active_profile();
+    if profile.provider.is_mt_sdk() {
+        return Ok(Vec::new());
+    }
     let key = validate_profile(profile)?;
-    let adapter = profile.provider.adapter_kind();
+    let adapter = profile.provider.adapter_kind().ok_or_else(|| {
+        AiError::InvalidConfig("Selected provider does not support LLM model listing".to_string())
+    })?;
     let pcfg = build_provider_config(profile, &key);
     let client = Client::default();
 
@@ -124,8 +134,10 @@ fn exec_raw_chat(cfg: &AiConfig, items: &[AiTranslationInput]) -> Result<String,
         ));
     }
 
-    let adapter = profile.provider.adapter_kind();
-    let client = build_client(profile, key);
+    let adapter = profile.provider.adapter_kind().ok_or_else(|| {
+        AiError::InvalidConfig("Selected provider does not use genai chat".to_string())
+    })?;
+    let client = build_client(profile, key)?;
     let model = ModelIden::new(adapter, model_name.to_string());
     let chat_req = ChatRequest::new(vec![
         ChatMessage::system(build_system_prompt(cfg)),
@@ -169,17 +181,26 @@ pub fn translate_batch(
     if items.is_empty() {
         return Ok(Vec::new());
     }
+    if cfg.active_provider().is_mt_sdk() {
+        return translate_batch_resilient(cfg, items)?
+            .into_iter()
+            .map(|res| res.map_err(AiError::InvalidResponse))
+            .collect();
+    }
     let raw = exec_raw_chat(cfg, items)?;
     parse_and_validate_translations(&raw, items)
 }
 
-/// Per-item resilient batch translation so one bad LLM entry doesn't discard valid entries.
+/// Per-item resilient batch translation so one bad entry doesn't discard valid entries.
 pub fn translate_batch_resilient(
     cfg: &AiConfig,
     items: &[AiTranslationInput],
 ) -> Result<Vec<Result<AiTranslationOutput, String>>, AiError> {
     if items.is_empty() {
         return Ok(Vec::new());
+    }
+    if cfg.active_provider().is_mt_sdk() {
+        return run_async(super::mt_client::translate_batch_mt_resilient(cfg, items))?;
     }
     let raw = exec_raw_chat(cfg, items)?;
     parse_and_validate_resilient(&raw, items)

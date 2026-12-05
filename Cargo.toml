@@ -27,6 +27,10 @@ egui_extras = "0.31"
 rfd = "0.15"
 notify = "8.0"
 genai = "0.6.5"
+deepl-rust = "2.0"
+google-cloud-translation-v3 = "1.15"
+aws-sdk-translate = "1.124"
+aws-config = { version = "1.13", features = ["behavior-version-latest"] }
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 winresource = "0.1"

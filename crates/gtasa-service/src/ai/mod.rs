@@ -5,8 +5,10 @@ pub mod client;
 pub mod config;
 pub mod filter;
 pub mod languages;
+pub mod mt_client;
 pub mod prompt;
 pub mod providers;
+pub mod tag_mask;
 
 pub use batch::{expand_chunk_results, plan_translation_batches, BatchTarget, PlannedChunk};
 pub use client::{fetch_available_models, translate_batch, translate_batch_resilient};

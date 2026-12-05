@@ -57,7 +57,11 @@ fn render_settings_tab(
     egui::ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
         render_profile_editor(app, ui, pal);
         ui.add_space(6.0);
-        render_model_card(app, ctx, ui, pal);
+        if app.ai_config.active_provider().is_mt_sdk() {
+            render_mt_sdk_info_card(ui, pal);
+        } else {
+            render_model_card(app, ctx, ui, pal);
+        }
         ui.add_space(6.0);
         render_localization_card(app, ui);
         ui.add_space(6.0);
@@ -152,7 +156,23 @@ fn render_model_card(
     });
 }
 
+fn render_mt_sdk_info_card(ui: &mut egui::Ui, pal: &Palette) {
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new("Official Translation SDK Pipeline").strong());
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(
+                "System-controlled 4-stage pipeline: Filter translatable entries -> Mask ~...~ tags -> Official Vendor SDK -> Unmask, normalize & lint before staging.",
+            )
+            .small()
+            .color(pal.muted),
+        );
+    });
+}
+
 fn render_localization_card(app: &mut GtasaEditorApp, ui: &mut egui::Ui) {
+    let is_mt = app.ai_config.active_provider().is_mt_sdk();
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new("Localization & Batch Tuning").strong());
@@ -169,28 +189,34 @@ fn render_localization_card(app: &mut GtasaEditorApp, ui: &mut egui::Ui) {
                 );
                 ui.end_row();
 
-                ui.label("Temperature:");
-                ui.add(egui::Slider::new(&mut app.ai_config.temperature, 0.0..=1.2).step_by(0.05));
-                ui.end_row();
+                if !is_mt {
+                    ui.label("Temperature:");
+                    ui.add(
+                        egui::Slider::new(&mut app.ai_config.temperature, 0.0..=1.2).step_by(0.05),
+                    );
+                    ui.end_row();
+                }
 
                 ui.label("Batch Chunk Size:");
                 ui.add(egui::DragValue::new(&mut app.ai_config.batch_size).range(1..=200));
                 ui.end_row();
             });
 
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Natural GTA SA Style & Glossary Rules").small().strong());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Reset Defaults").clicked() {
-                    app.ai_config.reset_style_defaults();
-                }
+        if !is_mt {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Natural GTA SA Style & Glossary Rules").small().strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Reset Defaults").clicked() {
+                        app.ai_config.reset_style_defaults();
+                    }
+                });
             });
-        });
-        ui.add(
-            egui::TextEdit::multiline(&mut app.ai_config.style_instructions)
-                .desired_rows(4)
-                .desired_width(f32::INFINITY),
-        );
+            ui.add(
+                egui::TextEdit::multiline(&mut app.ai_config.style_instructions)
+                    .desired_rows(4)
+                    .desired_width(f32::INFINITY),
+            );
+        }
     });
 }
